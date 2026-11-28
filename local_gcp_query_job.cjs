@@ -6,7 +6,8 @@ const refKeys = ['projectId', 'jobId', 'location'];
 const expectedParams = ['billing_account', 'invoice_month'];
 
 // Offline transport contract. The caller supplies a previously prepared
-// attempt. Callbacks return normalized receipt metadata, not raw REST JSON.
+// attempt. The transport classifies insertion outcomes; job receipts can
+// include the documented output-only QUERY job type.
 async function recoverGcpQueryJob({attempt, submit, lookup, resume = false} = {}) {
     const request = structuredClone(attempt);
     const ref = request?.jobReference;
@@ -54,8 +55,14 @@ async function recoverGcpQueryJob({attempt, submit, lookup, resume = false} = {}
 }
 
 function verifyIdentity(job, request) {
+    let config = job?.configuration;
+    if (config && Object.hasOwn(config, 'jobType')) {
+        const {jobType, ...rest} = config;
+        if (jobType !== 'QUERY') throw new Error('GCP query receipt has an unexpected job type.');
+        config = rest;
+    }
     if (!refKeys.every(key => job?.jobReference?.[key] === request.jobReference[key])
-        || !isDeepStrictEqual(job?.configuration, request.configuration)) {
+        || !isDeepStrictEqual(config, request.configuration)) {
         throw new Error('GCP query receipt does not match the prepared job scope and request.');
     }
 }

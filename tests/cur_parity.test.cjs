@@ -805,3 +805,112 @@ test('GCP query recovery stays bounded and does not retry a rejected insertion',
         assert.equal(calls, 1);
     }
 });
+
+test('GCP streamed REST rehearsal matches browser upload and only publishes complete successful revisions', async () => {
+    const {readGcpPilotRevision} = require('../local_gcp_pilot_reader.cjs');
+    const {createLocalGcpConnector} = require('../local_gcp_connector.cjs');
+    const billingAccount = 'synthetic-account', invoiceMonth = '202610';
+    const gcpScope = {tenant, source, invoiceMonth};
+    const param = (name, value) => ({name, parameterType: {type: 'STRING'}, parameterValue: {value}});
+    const config = {query: {query: /\x60{3}sql\n([\s\S]+?)\n\x60{3}/.exec(code('docs/gcp-pilot.md'))[1],
+        useLegacySql: false, maximumBytesBilled: '104857600', parameterMode: 'NAMED',
+        queryParameters: [param('billing_account', billingAccount), param('invoice_month', invoiceMonth)]}};
+    const str = name => ({name, type: 'STRING'});
+    const rec = (name, inner, mode = 'NULLABLE') => ({name, type: 'RECORD', mode, fields: [str(inner)]});
+    const schema = {fields: [str('billing_account_id'), rec('invoice', 'month'), str('currency'),
+        rec('service', 'description'), str('cost'), rec('credits', 'amount', 'REPEATED'), str('cost_type'),
+        str('usage_start_time'), str('usage_end_time')]};
+    const row = (...values) => ({f: values.map(v => ({v}))});
+    const gcpRow = (cost, service, credits = []) => row(billingAccount, row(invoiceMonth), 'USD', row(service),
+        cost, credits.map(amount => ({v: row(amount)})), 'regular', '2026-09-29T01:00:00.123456Z', null);
+    const reference = revision => ({projectId: 'fixture-query-project', jobId: 'fixture_invoice_' + revision, location: 'US'});
+    const jobs = new Map();
+    let revision = 1, cost = '30', mode = '', attempts = 0, pageReads = 0, lastBytes, lookups = 0, controller;
+    const diagnostics = [{reason: 'backendError', message: 'Synthetic nonterminal diagnostic'}];
+    const connector = createLocalGcpConnector({readExport: async selected => {
+        assert.deepEqual(selected, gcpScope);
+        const jobReference = reference(revision);
+        const attempt = {jobReference, configuration: structuredClone(config)};
+        if (mode === 'wrong-month') attempt.configuration.query.queryParameters[1].parameterValue.value = '202611';
+        const result = await readGcpPilotRevision({attempt, revision, billingAccount, invoiceMonth: selected.invoiceMonth,
+            resume: jobs.has(jobReference.jobId), pageLimits: {maxPageBytes: 2048, maxJobBytes: 3500}, signal: controller?.signal,
+            submit: async received => {
+                assert.deepEqual(received, attempt);
+                attempts++;
+                if (jobs.has(jobReference.jobId)) return {outcome: 'duplicate'};
+                jobs.set(jobReference.jobId, {kind: 'bigquery#job', jobReference,
+                    configuration: {...received.configuration, jobType: 'QUERY'}, status: {state: 'DONE', errors: diagnostics}});
+                return {outcome: 'ambiguous'};
+            },
+            lookup: async ref => {
+                assert.deepEqual(ref, jobReference);
+                lookups++;
+                const receipt = structuredClone(jobs.get(ref.jobId));
+                if (mode === 'failed-job') receipt.status.errorResult = {reason: 'accessDenied'};
+                if (mode === 'wrong-type') receipt.configuration.jobType = 'COPY';
+                if (mode === 'extra-option') receipt.configuration.reservation = 'alternate';
+                if (mode === 'changed-cap') receipt.configuration.query.maximumBytesBilled = '104857601';
+                return receipt;
+            },
+            readPageBody: async params => {
+                assert.deepEqual(params.jobReference, jobReference);
+                pageReads++;
+                if (params.pageToken) assert.equal(params.pageToken, 'next');
+                if (params.pageToken && mode === 'oversized') return Readable.from([Buffer.alloc(2049)]);
+                if (params.pageToken && mode === 'malformed') return Readable.from([Buffer.from('{')]);
+                if (params.pageToken && mode === 'aborted') controller.abort(new Error('Fixture response cancelled'));
+                const page = params.pageToken ? {jobReference, jobComplete: true,
+                    rows: [gcpRow(cost, 'Compute Engine')]} : {jobReference, jobComplete: true, schema, totalRows: '2',
+                    pageToken: 'next', errors: diagnostics, rows: [gcpRow('90', 'Cloud Storage', ['-12', '-8'])]};
+                if (params.pageToken && mode === 'incomplete') page.jobComplete = false;
+                const buffer = Buffer.from(JSON.stringify(page));
+                return Readable.from([buffer.subarray(0, 50), buffer.subarray(50)]);
+            },
+        });
+        lastBytes = result.bytes;
+        return result;
+    }});
+    async function assertParity(total) {
+        const snapshot = await connector.refresh(gcpScope);
+        const manual = await upload(lastBytes);
+        assert.equal(snapshot.report.TotalBilledCost, total);
+        assert.equal(manual.TotalBilledCost, total);
+        assert.equal(manual.analysis.sources[0].sha256, snapshot.sha256);
+        assert.deepEqual(JSON.parse(JSON.stringify(manual.services)), snapshot.report.services);
+        assert.equal(manual.analysis.invoiceMonth, invoiceMonth);
+        return snapshot;
+    }
+    const accepted = await assertParity(100);
+    assert.deepEqual(await assertParity(100), accepted);
+    assert.equal(attempts, 2);
+    assert.equal(jobs.size, 1);
+    revision = 2;
+    cost = '35';
+    mode = 'wrong-month';
+    const before = [attempts, lookups, pageReads];
+    await assert.rejects(connector.refresh(gcpScope), /selected account, month or revision/);
+    assert.deepEqual([attempts, lookups, pageReads], before);
+    for (const [failure, reason] of [
+        ['failed-job', /not completed successfully/], ['wrong-type', /unexpected job type/],
+        ['extra-option', /does not match/], ['changed-cap', /does not match/],
+    ]) {
+        mode = failure;
+        await assert.rejects(connector.refresh(gcpScope), reason);
+        assert.equal(pageReads, before[2]);
+        assert.deepEqual(connector.get(gcpScope), accepted);
+    }
+    for (const [failure, reason] of [
+        ['oversized', /byte limit/], ['malformed', /not valid UTF-8 JSON/],
+        ['incomplete', /does not belong/], ['aborted', /Fixture response cancelled/],
+    ]) {
+        mode = failure;
+        controller = new AbortController();
+        await assert.rejects(connector.refresh(gcpScope), reason);
+        assert.deepEqual(connector.get(gcpScope), accepted);
+    }
+    controller = undefined;
+    mode = '';
+    await assertParity(105);
+    assert.equal(jobs.size, 2);
+    assert.equal(attempts, 4);
+});

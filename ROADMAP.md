@@ -23,6 +23,8 @@ The longer-term phases below remain directional. Partial FOCUS input handling an
 
 - **GCP retry safety rehearsal:** the local connector test reuses the same client-assigned job ID after a lost submission response, observes one mock query, and reads results only after the matching job completes. Unresolved or mismatched receipts cannot replace the accepted $100 report; completion permits the $105 correction. Run `node --test tests/cur_parity.test.cjs`. The next live prerequisite remains scoped access to one existing export and finalized invoice, followed by a dry run and separate execution approval. No cloud requests or spend in the rehearsal.
 
+- **Combined offline rehearsal:** the GCP connector now exercises job recovery, bounded streamed REST pages, typed projection, and browser upload parity in one fixture. A terminal failure, changed query receipt, or failed result page preserves $100; a complete correction publishes $105. This has no cloud transport. Next: verify an existing export's scope and coverage with authorized read access before the separately gated dry run and billed pilot.
+
 ### AWS MVP delivery checkpoint
 
 [Operator preflight and live release checks](docs/aws-pilot.md)
