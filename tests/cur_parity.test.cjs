@@ -620,3 +620,69 @@ test('GCP account-month total can span Google and partner documents', async () =
     assert.equal(firstDocument.TotalBilledCost, 100);
     assert.equal(manual.TotalBilledCost - firstDocument.TotalBilledCost, 25);
 });
+
+test('GCP byte limits stop oversized streamed results before publishing a billing revision', async () => {
+    const {makeBoundedGcpJsonPageReader} = require('../local_gcp_json_body.cjs');
+    const {collectGcpQueryProjection} = require('../local_gcp_query_results.cjs');
+    const {createLocalGcpConnector} = require('../local_gcp_connector.cjs');
+    const billingAccount = 'synthetic-account', invoiceMonth = '202610';
+    const gcpScope = {tenant, source, invoiceMonth};
+    const jobReference = {projectId: 'fixture-budget-project', jobId: 'fixture-job', location: 'US'};
+    const job = {jobReference, status: {state: 'DONE'}};
+    const row = cost => ({billing_account_id: billingAccount, invoice: {month: invoiceMonth}, currency: 'USD',
+        service: {description: 'Compute Engine'}, cost, credits: []});
+    const encode = page => Buffer.from(JSON.stringify(page));
+    const head = encode({jobReference, jobComplete: true, totalRows: '2', rows: [row('60')], pageToken: 'second'});
+    const tail = cost => encode({jobReference, jobComplete: true, rows: [row(cost)]});
+    let second = tail('40'), maxPageBytes = head.length + 8, maxJobBytes = head.length + second.length, revision = 1;
+    const streams = [];
+    const connector = createLocalGcpConnector({readExport: async () => {
+        const readPage = makeBoundedGcpJsonPageReader(async ({pageToken}) => {
+            const input = pageToken ? second : head;
+            const stream = Readable.from([input.subarray(0, 5), input.subarray(5)]);
+            streams.push(stream);
+            return stream;
+        }, {maxPageBytes, maxJobBytes});
+        return {revision, bytes: await collectGcpQueryProjection({job, readPage, billingAccount, invoiceMonth})};
+    }});
+    const first = await connector.refresh(gcpScope);
+    assert.equal(first.report.TotalBilledCost, 100);
+
+    revision = 2;
+    second = Buffer.concat([tail('45'), Buffer.alloc(maxPageBytes, 32)]);
+    await assert.rejects(connector.refresh(gcpScope), /page exceeds its response byte limit/);
+    assert.deepEqual(connector.get(gcpScope), first);
+    second = Buffer.concat([tail('45'), Buffer.from(' ')]);
+    assert.ok(second.length < maxPageBytes);
+    await assert.rejects(connector.refresh(gcpScope), /cumulative response byte limit/);
+    assert.deepEqual(connector.get(gcpScope), first);
+
+    for (const input of [Buffer.from([0xc0, 0x80]), Buffer.from('{not JSON')]) {
+        second = input;
+        await assert.rejects(connector.refresh(gcpScope), /valid UTF-8 JSON/);
+        assert.deepEqual(connector.get(gcpScope), first);
+    }
+    assert.ok(streams.every(stream => stream.destroyed));
+    second = tail('45');
+    assert.equal((await connector.refresh(gcpScope)).report.TotalBilledCost, 105);
+});
+
+test('GCP streamed response cancellation destroys the active body', async () => {
+    const {makeBoundedGcpJsonPageReader} = require('../local_gcp_json_body.cjs');
+    const stop = new AbortController();
+    let stream;
+    const readPage = makeBoundedGcpJsonPageReader(async ({signal}) => {
+        assert.equal(signal, stop.signal);
+        let first = true;
+        stream = new Readable({read() {
+            if (!first) return;
+            first = false;
+            this.push(Buffer.from('{'));
+            setImmediate(() => stop.abort());
+        }});
+        return stream;
+    }, {signal: stop.signal});
+    await assert.rejects(readPage({}), {name: 'AbortError'});
+    assert.equal(stream.destroyed, true);
+    await assert.rejects(readPage({}), /one sequential reader/);
+});

@@ -75,6 +75,8 @@ WHERE src.billing_account_id = @billing_account
 
 The offline `makeGcpRestPageReader` rehearsal accepts the matching BigQuery result schema and decodes the API's positional, nested cells before paging and projection. A missing schema on the first page, a change to field order or type, or a null/malformed repeated-credit array stops the refresh. This runs on synthetic response pages only; an authenticated transport and raw-response limits are still required.
 
+The injected `makeBoundedGcpJsonPageReader` rehearsal separately caps decompressed result bodies before JSON parsing, both per page and across the query (24 MiB and 48 MiB default ceilings; lower limits can be configured). The existing 20 MiB projected CSV limit still applies. A row-count page size is not a byte cap. Oversized or malformed pages abort without replacing the accepted report. These are local resource limits, not query-cost limits. A live transport still needs authentication, its own wire-byte/deadline enforcement, status handling and approved query-cost settings. [BigQuery pagination](https://docs.cloud.google.com/bigquery/docs/paging-results)
+
 ## Next
 
 An owner must identify the existing export and approve scoped read access before attempting the dry run. Keep finance reconciliation and live authorization separate from the local parity checks. Browser-local history does not sync between devices or accept connector revisions automatically. Live BigQuery execution, cloud spend, and hosted deployment require approval.
