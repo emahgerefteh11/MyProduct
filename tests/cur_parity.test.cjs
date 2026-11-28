@@ -599,3 +599,24 @@ test('GCP net invoice includes unallocated account-level tax and adjustments', a
     assert.equal(report.products.find(x => x.Product === 'Payments').BilledCost, 100);
     assert.equal(report.allocation.unallocatedProductCost, 5);
 });
+
+test('GCP account-month total can span Google and partner documents', async () => {
+    const {projectGcpStandardRows} = require('../local_gcp_projection.cjs');
+    const {createLocalGcpConnector} = require('../local_gcp_connector.cjs');
+    const billingAccount = 'synthetic-gcp-bill', invoiceMonth = '202610';
+    const row = (cost, publisher_type, service) => ({billing_account_id: billingAccount,
+        invoice: {month: invoiceMonth, publisher_type}, currency: 'USD', cost,
+        service: {description: service}, credits: [], cost_type: 'regular'});
+    const google = row('100', 'GOOGLE', 'Compute Engine');
+    const partner = row('25', 'PARTNER', 'Partner service');
+    const snapshot = projectGcpStandardRows([google, partner], {billingAccount, invoiceMonth});
+    const manual = await upload(snapshot);
+    const connection = createLocalGcpConnector({readExport: async () => ({revision: 1, bytes: snapshot})});
+    const connected = await connection.refresh({tenant, source, invoiceMonth});
+    assert.equal(manual.TotalBilledCost, 125);
+    assert.equal(connected.report.TotalBilledCost, 125);
+    assert.equal(manual.analysis.sources[0].sha256, connected.sha256);
+    const firstDocument = await upload(projectGcpStandardRows([google], {billingAccount, invoiceMonth}));
+    assert.equal(firstDocument.TotalBilledCost, 100);
+    assert.equal(manual.TotalBilledCost - firstDocument.TotalBilledCost, 25);
+});
