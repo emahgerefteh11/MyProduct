@@ -686,3 +686,122 @@ test('GCP streamed response cancellation destroys the active body', async () => 
     assert.equal(stream.destroyed, true);
     await assert.rejects(readPage({}), /one sequential reader/);
 });
+
+test('GCP lost submit response finds the same query job without a second scan', async () => {
+    const {recoverGcpQueryJob} = require('../local_gcp_query_job.cjs');
+    const {collectGcpQueryProjection} = require('../local_gcp_query_results.cjs');
+    const {createLocalGcpConnector} = require('../local_gcp_connector.cjs');
+    const {projectGcpStandardRows} = require('../local_gcp_projection.cjs');
+    const billingAccount = 'synthetic-account', invoiceMonth = '202610';
+    const gcpScope = {tenant, source, invoiceMonth};
+    const jobReference = {projectId: 'fixture-query-project', jobId: 'fixture_202610_attempt_1', location: 'US'};
+    const param = (name, value) => ({name, parameterType: {type: 'STRING'}, parameterValue: {value}});
+    const configuration = {query: {query: 'SELECT * FROM fixture.invoice WHERE billing_account_id = @billing_account AND invoice.month = @invoice_month',
+        maximumBytesBilled: '104857600', useLegacySql: false, parameterMode: 'NAMED',
+        queryParameters: [param('billing_account', billingAccount), param('invoice_month', invoiceMonth)]}};
+    const attempt = {jobReference, configuration};
+    const completed = {...structuredClone(attempt), status: {state: 'DONE'}};
+    const row = cost => ({billing_account_id: billingAccount, invoice: {month: invoiceMonth},
+        currency: 'USD', service: {description: 'Compute Engine'}, cost, credits: []});
+    let revision = 1, scans = 0, reads = 0, resume = false, retrieved = null;
+    const attempts = [], lookups = [], jobs = new Map();
+    const submit = async request => {
+        assert.deepEqual(request, attempt);
+        attempts.push(structuredClone(request));
+        const key = JSON.stringify(request.jobReference);
+        if (jobs.has(key)) return {outcome: 'duplicate'};
+        scans++;
+        jobs.set(key, completed);
+        request.configuration.query.maximumBytesBilled = '1'; // A callback cannot mutate the replay.
+        return {outcome: 'ambiguous'}; // The service accepted it, but the response was lost.
+    };
+    const lookup = async ref => {
+        assert.deepEqual(ref, jobReference);
+        assert.ok(jobs.has(JSON.stringify(ref)));
+        lookups.push(ref);
+        return retrieved;
+    };
+    const connector = createLocalGcpConnector({readExport: async () => {
+        if (revision === 1) return {revision, bytes: projectGcpStandardRows([row('100')], {billingAccount, invoiceMonth})};
+        const job = await recoverGcpQueryJob({attempt, submit, lookup, resume});
+        return {revision, bytes: await collectGcpQueryProjection({job, billingAccount, invoiceMonth,
+            readPage: async ({jobReference: ref}) => {
+                assert.deepEqual(ref, jobReference);
+                reads++;
+                return {jobReference, jobComplete: true, totalRows: '1', rows: [row('105')]};
+            },
+        })};
+    }});
+
+    const accepted = await connector.refresh(gcpScope);
+    assert.equal(accepted.report.TotalBilledCost, 100);
+    revision = 2;
+    await assert.rejects(connector.refresh(gcpScope), /status is unresolved/);
+    assert.deepEqual(attempts, [attempt, attempt]);
+    assert.equal(scans, 1);
+    assert.equal(lookups.length, 1);
+    assert.deepEqual(connector.get(gcpScope), accepted);
+
+    resume = true;
+    const changedConfig = structuredClone(configuration);
+    changedConfig.query.queryParameters[1].parameterValue.value = '202611';
+    for (const [badJob, reason] of [
+        [{...completed, jobReference: {...jobReference, location: 'EU'}}, /does not match/],
+        [{...completed, configuration: changedConfig}, /does not match/],
+        [{...completed, status: {state: 'RUNNING'}}, /not completed successfully/],
+        [{...completed, status: {state: 'DONE', errorResult: {reason: 'accessDenied'}}}, /not completed successfully/],
+    ]) {
+        retrieved = badJob;
+        await assert.rejects(connector.refresh(gcpScope), reason);
+        assert.deepEqual(connector.get(gcpScope), accepted);
+    }
+    assert.equal(attempts.length, 2);
+    assert.equal(reads, 0);
+    retrieved = completed;
+    assert.equal((await connector.refresh(gcpScope)).report.TotalBilledCost, 105);
+    assert.equal(reads, 1);
+    assert.equal(attempts.length, 2);
+    assert.equal(scans, 1);
+});
+
+test('GCP query recovery stays bounded and does not retry a rejected insertion', async () => {
+    const {recoverGcpQueryJob} = require('../local_gcp_query_job.cjs');
+    const jobReference = {projectId: 'fixture-project', jobId: 'fixture_job', location: 'US'};
+    const queryParameters = [['billing_account', 'fixture'], ['invoice_month', '202610']]
+        .map(([name, value]) => ({name, parameterType: {type: 'STRING'}, parameterValue: {value}}));
+    const configuration = {query: {query: 'SELECT @billing_account, @invoice_month', maximumBytesBilled: '10',
+        useLegacySql: false, parameterMode: 'NAMED', queryParameters}};
+    const attempt = {jobReference, configuration};
+    let submissions = 0, lookups = 0;
+    const lookup = async ref => { assert.deepEqual(ref, jobReference); lookups++; return undefined; };
+    const submit = async request => { assert.deepEqual(request, attempt); submissions++; return {outcome: 'ambiguous'}; };
+    await assert.rejects(recoverGcpQueryJob({attempt, submit, lookup}), /status is unresolved/);
+    assert.equal(submissions, 2);
+    assert.equal(lookups, 1);
+    await assert.rejects(recoverGcpQueryJob({attempt, lookup, submit: async () => {
+        submissions++;
+        return {outcome: 'rejected'};
+    }}), /submission was rejected/);
+    assert.equal(submissions, 3);
+    assert.equal(lookups, 1);
+    for (const unsafe of ['0', '9223372036854775808', undefined]) {
+        const unbounded = {jobReference, configuration: {query: {...configuration.query, maximumBytesBilled: unsafe}}};
+        await assert.rejects(recoverGcpQueryJob({attempt: unbounded, submit, lookup}), /byte ceiling/);
+    }
+    assert.equal(submissions, 3);
+    assert.equal(lookups, 1);
+
+    const job = {...attempt, status: {state: 'DONE'}};
+    const done = {jobReference, status: {state: 'DONE'}};
+    assert.deepEqual(await recoverGcpQueryJob({attempt, lookup,
+        submit: async () => ({outcome: 'accepted', job})}), done);
+    assert.equal(lookups, 1);
+    for (const insert of [{outcome: 'duplicate'}, {outcome: 'accepted', job: {...job, status: {state: 'PENDING'}}}]) {
+        let calls = 0;
+        assert.deepEqual(await recoverGcpQueryJob({attempt,
+            submit: async () => { calls++; return insert; },
+            lookup: async ref => { assert.deepEqual(ref, jobReference); return job; },
+        }), done);
+        assert.equal(calls, 1);
+    }
+});
