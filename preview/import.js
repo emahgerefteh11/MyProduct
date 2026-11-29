@@ -84,7 +84,13 @@
             const basic = node('div', null, 'mapping-grid');
             selectField(basic, 'Export format', `format-${i}`, Object.entries(BillingImport.FORMATS), config.format, value => { configs[i] = BillingImport.detect(file.headers, value); renderMappings(); });
             selectField(basic, 'Provider when no provider value is present', `provider-${i}`, [['unknown', 'Unknown / not specified'], ['aws', 'AWS'], ['azure', 'Azure'], ['gcp', 'Google Cloud']], config.provider, value => { config.provider = value; });
-            selectField(basic, 'Cost basis', `basis-${i}`, [['billed', 'Billed cost'], ['effective', 'Effective cost']], config.costBasis, value => { config.costBasis = value; });
+            const basis = selectField(basic, 'Cost basis', `basis-${i}`, [['billed', 'Billed cost'], ['effective', 'Effective cost']], config.costBasis, value => { config.costBasis = value; });
+            function syncBasis() {
+                const canonical = BillingImport.mappedCostBasis(config.mapping.cost);
+                basis.disabled = config.format === 'focus' && Boolean(canonical);
+                if (canonical) { config.costBasis = canonical; basis.value = canonical; }
+            }
+            syncBasis();
             section.append(basic);
             const grid = node('div', null, 'mapping-grid');
             const advanced = node('details', null, 'optional-mappings'); advanced.append(node('summary', 'Resource IDs, dates, and tags (optional)'));
@@ -92,7 +98,7 @@
             for (const [key, label] of Object.entries(BillingImport.FIELDS)) {
                 selectField(['cost', 'currency', 'service', 'product', 'platform', 'environment'].includes(key) ? grid : optional, label, `map-${i}-${key}`, [['', key === 'cost' ? 'Choose a cost column…' : 'Not mapped'], ...file.headers.map(h => [h, h])], config.mapping[key], value => {
                     config.mapping[key] = value;
-                    if (key === 'cost' && /^(billedcost|effectivecost)$/i.test(value)) { config.costBasis = value.toLowerCase() === 'effectivecost' ? 'effective' : 'billed'; $(`basis-${i}`).value = config.costBasis; }
+                    if (key === 'cost') syncBasis();
                 }, key === 'cost');
             }
             advanced.append(optional); section.append(grid, advanced);

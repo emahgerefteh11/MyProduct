@@ -129,6 +129,32 @@ test('different source currencies, mixed cost bases and renamed duplicate files 
     assert.match(B.validate([a,duplicate], [B.detect(a.headers),B.detect(a.headers)]).errors[0].message, /identical contents/);
     assert.equal(check('Cost,Currency\n1,USD\n1,GBP').ok, false);
 });
+test('canonical FOCUS cost columns cannot be relabeled to combine incompatible amounts', () => {
+    const effective = source('eFfEcTiVeCoSt,BilledCost,BillingCurrency\n75,70,USD', 'effective.csv');
+    const billed = source('BilledCost,BillingCurrency\n25,USD', 'billed.csv');
+    const a = B.detect(effective.headers);
+    a.mapping.cost = effective.headers[0];
+    const b = B.detect(billed.headers);
+    const wrong = B.validate([effective, billed], [a, b]);
+    assert.equal(wrong.report, null);
+    assert.match(wrong.errors[0].message, /requires the effective cost basis/);
+    const wrongBilled = B.validate([billed], [{...b, costBasis: 'effective'}]);
+    assert.equal(wrongBilled.report, null);
+    assert.match(wrongBilled.errors[0].message, /requires the billed cost basis/);
+    const twoBilled = B.validate([effective, billed], [B.detect(effective.headers), b]);
+    assert.equal(twoBilled.report.TotalBilledCost, 95);
+    assert.equal(twoBilled.report.analysis.costBasis, 'billed');
+    const twoEffective = B.validate([effective, source('EffectiveCost,BillingCurrency\n3,USD')], [
+        {...a, costBasis: 'effective'}, B.detect(['EffectiveCost', 'BillingCurrency']),
+    ]);
+    assert.equal(twoEffective.report.TotalBilledCost, 78);
+    assert.equal(twoEffective.report.analysis.costBasis, 'effective');
+    const custom = source('Amount,BillingCurrency\n12,USD');
+    const manual = {...B.detect(custom.headers, 'focus'), costBasis: 'effective'};
+    manual.mapping.cost = 'Amount';
+    assert.equal(B.validate([custom], [manual]).report.analysis.costBasis, 'effective');
+});
+
 test('unallocated dimensions, unknown providers and malformed tags remain visible', () => {
     const result = check('Cost,Tags,Provider,ResourceId\n' + csv([10,'{invalid','unrecognized-cloud','resource-myteam-myapp-prod-001']));
     assert.equal(result.report.products[0].Product, 'UnTagged');
