@@ -34,10 +34,29 @@
         return {...item, status: 'candidate', message: 'Ready for live discovery. Configuration and unmanaged ownership still need verification.'};
     }
     function identity(item) { return JSON.stringify([item.provider, item.account, item.region, item.importId]); }
+    // Billing roles can explain spend without identifying the infrastructure host.
+    function nonHostingSources(report) {
+        const sources = report?.analysis?.sources;
+        if (!Array.isArray(sources)) return new Set();
+        return new Set(sources.filter(source => source?.schema === 'focus' && (
+            ['service provider', 'invoice issuer'].includes(source.focusProviderRole)
+            || ['serviceprovidername', 'invoiceissuername'].includes(String(source.columnMapping?.provider ?? '').toLowerCase())
+        )).map(source => source.sha256 || null));
+    }
+    function hasNonHostingEvidence(row, sources) {
+        return sources.size > 0 && (sources.has(null) || !Array.isArray(row.sourceHashes) || !row.sourceHashes.length
+            || row.sourceHashes.some(hash => sources.has(hash)));
+    }
     function candidates(report, defaults = {}) {
         if (!report || !Array.isArray(report.resourceInventory)) throw new Error('This report has no scoped resource inventory. Reimport billing CSVs with the current importer or regenerate the report with the current Python analyzer.');
         if (report.resourceInventory.length > 100000) throw new Error('This report contains too many resources. Use a smaller billing period.');
-        const normalized = report.resourceInventory.map(r => classify(r, defaults));
+        const sources = nonHostingSources(report);
+        const normalized = report.resourceInventory.map(r => {
+            const item = classify(r, defaults);
+            if (!hasNonHostingEvidence(r, sources)) return item;
+            return {...item, status: 'unresolved', resourceType: '', importId: '',
+                message: 'A FOCUS seller or invoice issuer is not the infrastructure host. Reimport with HostProviderName or use the native cloud billing export.'};
+        });
         const groups = new Map(), unresolved = [];
         for (const r of normalized) {
             if (r.status !== 'candidate') { unresolved.push(r); continue; }
@@ -51,6 +70,8 @@
     function manifest(report, selected) {
         if (report.sampleData) throw new Error('Import your own billing report before preparing an adoption batch. Sample resources cannot be adopted.');
         if (!selected.length || selected.length > MAX_BATCH || selected.some(r => r.status !== 'candidate' || ['imported', 'imported-needs-review', 'import-state-unknown', 'already-managed'].includes(r.discovery?.status))) throw new Error(`Choose 1–${MAX_BATCH} unmanaged resources ready for discovery.`);
+        const sources = nonHostingSources(report);
+        if (selected.some(r => hasNonHostingEvidence(r, sources))) throw new Error('Reimport with the FOCUS host provider or a native cloud billing export before preparing an adoption package.');
         if (new Set(selected.map(identity)).size !== selected.length) throw new Error('Select each cloud resource only once.');
         return {schemaVersion: 1, kind: 'atlas-adoption-manifest', generatedAt: new Date().toISOString(),
             billing: {generatedAt: report.analysis?.generatedAt || null, currency: report.analysis?.currency || null, costBasis: report.analysis?.costBasis || null},

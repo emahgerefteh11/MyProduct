@@ -60,6 +60,35 @@ test('billing importer preserves scoped IDs, independent account costs and missi
     assert.equal(result.ok, true); assert.equal(result.report.resourceInventory.length, 2); assert.equal(result.report.resourceInventorySummary.unidentifiedCost, -1);
     assert.equal(adoption.candidates(result.report).filter(r => r.status === 'candidate').length, 2);
 });
+test('FOCUS seller and invoice issuer costs stay visible but do not establish the infrastructure host', () => {
+    const make = (role, cost, resource, hash) => {
+        const parsed = billing.parseCSV(`BilledCost,BillingCurrency,${role},ResourceId,SubAccountId,RegionId,ServiceName\n${cost},USD,AWS,${resource},123456789012,us-east-1,AmazonEC2\n`);
+        const config = billing.detect(parsed.headers);
+        config.mapping.provider = role;
+        return [{...parsed, name: `${role}.csv`, sha256: hash.repeat(64), delimiter: ','}, config];
+    };
+    const data = [
+        make('ServiceProviderName', 10, 'i-0123456789abcdef0', 'a'),
+        make('InvoiceIssuerName', 20, 'vol-0123456789abcdef0', 'b'),
+        make('HostProviderName', 30, 'i-1123456789abcdef0', 'c'),
+        make('ProviderName', 40, 'i-2123456789abcdef0', 'd'),
+    ];
+    const parsed = billing.validate(data.map(pair => pair[0]), data.map(pair => pair[1]));
+    assert.equal(parsed.ok, true);
+    const value = JSON.parse(JSON.stringify(parsed.report));
+    assert.equal(value.TotalBilledCost, 100);
+    assert.deepEqual(value.analysis.focusEntities.map(r => r.cost), [10, 20, 30]);
+    const outcomes = adoption.candidates(value);
+    assert.deepEqual(outcomes.map(r => [r.cost, r.status]), [[40, 'candidate'], [30, 'candidate'], [20, 'unresolved'], [10, 'unresolved']]);
+    assert.match(outcomes.at(-1).message, /not the infrastructure host/);
+    const previouslyEligible = adoption.classify(value.resourceInventory.find(r => r.cost === 10));
+    assert.equal(previouslyEligible.status, 'candidate');
+    assert.throws(() => adoption.manifest(value, [previouslyEligible]), /FOCUS host provider/);
+    assert.equal(adoption.manifest(value, outcomes.filter(r => r.status === 'candidate')).resources.length, 2);
+    delete value.analysis.sources[0].focusProviderRole;
+    assert.equal(adoption.candidates(value).at(-1).status, 'unresolved');
+});
+
 test('ZIP package is a valid extractable archive with exact tool contents and no path traversal', async () => {
     const tool = fs.readFileSync(path.join(__dirname, '..', 'adoption_tool.py'), 'utf8');
     const blob = adoption.zip({'adoption_tool.py': tool, 'candidates.json': JSON.stringify(adoption.manifest(report([aws()]), adoption.candidates(report([aws()])))), 'README.md': 'Resources → IaC'});

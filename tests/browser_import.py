@@ -799,6 +799,31 @@ class BrowserImport(unittest.TestCase):
         self.page.goto(self.origin + '/dashboard_demo.html')
         expect(self.page.locator('#focus-entities')).to_be_hidden()
 
+    def test_focus_seller_and_host_stay_distinct_in_adoption(self):
+        def fixture(role, cost, resource):
+            body = (f'BilledCost,BillingCurrency,{role},ResourceId,SubAccountId,RegionId,ServiceName\n'
+                    f'{cost},USD,AWS,{resource},123456789012,us-east-1,AmazonEC2')
+            return {'name': role + '.csv', 'mimeType': 'text/csv', 'buffer': body.encode()}
+
+        seller, host = 'i-0123456789abcdef0', 'i-1123456789abcdef0'
+        self.choose([fixture('ServiceProviderName', 10, seller), fixture('HostProviderName', 90, host)])
+        self.page.locator('#map-0-provider').select_option('ServiceProviderName')
+        self.page.locator('#map-1-provider').select_option('HostProviderName')
+        self.validate()
+        self.accept()
+        expect(self.page.locator('#kpi-total')).to_have_text('$100.00')
+        self.page.locator('.page-actions').get_by_role('link', name='Adopt into IaC').click()
+        expect(self.page.locator('#metrics')).to_contain_text('1 ready')
+        expect(self.page.locator('#resource-rows')).to_contain_text('not the infrastructure host')
+        expect(self.page.get_by_role('checkbox', name=f'Select {seller}')).to_be_disabled()
+        expect(self.page.get_by_role('checkbox', name=f'Select {host}')).to_be_enabled()
+        self.page.locator('#select-ready').click()
+        with self.page.expect_download() as info:
+            self.page.locator('#download-package').click()
+        with zipfile.ZipFile(info.value.path()) as package:
+            manifest = json.loads(package.read('candidates.json'))
+        self.assertEqual([r['resourceId'] for r in manifest['resources']], [host])
+
     def test_focus_cost_basis_tracks_canonical_mapping(self):
         self.choose([{'name': 'focus.csv', 'mimeType': 'text/csv',
                       'buffer': b'BilledCost,EffectiveCost,CustomAmount,BillingCurrency\n25,75,60,USD'}])
