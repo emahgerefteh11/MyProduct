@@ -327,3 +327,25 @@ test('GCP invoice history distinguishes before-credit, net, unknown, and inconsi
     const assumed = check(projected('202610', 100).replace(',USD,', ',,'), {currency: 'USD'}).report;
     assert.throws(() => history.snapshotFor(assumed, 'Production'), /every row/);
 });
+
+test('GCP history blocks known mixed accounts without persisting their identifiers', () => {
+    const history = require('../report_store.js');
+    const header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis,billing_account_id';
+    const csvFor = (cost, account) => `${header}\n202610,${cost},USD,Compute Engine,net_with_credits,${account}`;
+    const partA = source(csvFor(75, 'fictional-account-a'), 'part-a.csv');
+    const partB = source(csvFor(25, 'fictional-account-b'), 'part-b.csv');
+    const result = B.validate([partA, partB], [B.detect(partA.headers), B.detect(partB.headers)]);
+    assert.equal(result.report.TotalBilledCost, 100);
+    assert.equal(result.report.analysis.invoiceMonth, '202610');
+    assert.equal(result.report.analysis.gcpMixedBillingAccounts, true);
+    assert.match(result.warnings.join(' '), /Multiple Google Cloud billing accounts/);
+    assert.doesNotMatch(JSON.stringify(result.report), /fictional-account/);
+    assert.throws(() => history.snapshotFor(result.report, 'Production'), /Separate Google Cloud billing accounts/);
+    for (const second of ['FICTIONAL-ACCOUNT-A', '']) {
+        const secondRow = csvFor(25, second).split('\n')[1];
+        const eligible = check(csvFor(75, 'fictional-account-a') + '\n' + secondRow).report;
+        const saved = history.snapshotFor(eligible, 'Production');
+        assert.equal(saved.total, '100');
+        assert.doesNotMatch(JSON.stringify(saved), /fictional-account/i);
+    }
+});

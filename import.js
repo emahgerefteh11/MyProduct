@@ -9,7 +9,7 @@
         new Intl.NumberFormat(undefined, {style: 'currency', currency, signDisplay}).format(total);
     function invoiceEligible(report) {
         const a = report?.analysis;
-        return Boolean(a?.invoiceMonth && a.currency && !a.sources.some(s => s.assumedCurrencyRows));
+        return Boolean(a?.invoiceMonth && a.currency && a.gcpMixedBillingAccounts !== true && !a.sources.some(s => s.assumedCurrencyRows));
     }
     function node(tag, text, className) { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; }
     function showError(message) { $('error').textContent = message; $('error').hidden = false; $('error').focus(); }
@@ -118,8 +118,9 @@
         const month = a?.invoiceMonth;
         const treatment = InvoiceHistory.treatments[a?.gcpCreditTreatment];
         $('invoice-save-help').textContent = !month ? 'This upload is not one verified invoice month. Separate exports by the invoice.month field before saving.'
+            : a.gcpMixedBillingAccounts === true ? 'Separate Google Cloud billing accounts before saving an invoice month.'
             : !invoiceEligible(report) ? 'History needs an explicit billing currency on every row.'
-            : `Invoice ${invoiceMonthLabel(month)}${treatment ? ' · ' + treatment : ''}. Use the same scope for corrections or comparable months.`
+            : `Invoice ${invoiceMonthLabel(month)}${treatment ? ' · ' + treatment : ''}. Use a unique scope label per account and billing scope. Atlas cannot verify that separate uploads use the same account.`
                 + (a.gcpCreditTreatment === 'unverified' ? ' Credit treatment is unverified, so no change will be calculated.' : '');
     }
     function renderInvoiceDelta() {

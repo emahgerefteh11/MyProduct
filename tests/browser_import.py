@@ -177,6 +177,19 @@ class BrowserImport(unittest.TestCase):
         self.assertEqual(analysis['invoiceMonth'], '202610')
         self.assertEqual(analysis['usagePeriod']['start'], '2026-09-29T00:00:00.000Z')
 
+    def test_gcp_mixed_accounts_allow_report_but_not_invoice_history(self):
+        header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis,billing_account_id'
+        self.choose([{'name': 'multi-account.csv', 'mimeType': 'text/csv',
+                      'buffer': (header + '\n202610,75,USD,Compute Engine,net_with_credits,fixture-a'
+                                 + '\n202610,25,USD,Cloud Storage,net_with_credits,fixture-b').encode()}])
+        self.validate()
+        expect(self.page.locator('#validation-badge')).to_have_text('READY TO REVIEW')
+        expect(self.page.locator('#invoice-save-help')).to_contain_text('Separate Google Cloud billing accounts')
+        expect(self.page.locator('#save-invoice-button')).to_be_disabled()
+        self.page.locator('#acknowledge').check()
+        expect(self.page.locator('#open-report')).to_be_enabled()
+        expect(self.page.locator('#save-invoice-button')).to_be_disabled()
+
     def test_gcp_invoice_history_retains_separate_months_and_requires_correction_confirmation(self):
         def upload(month, total, marker='net_with_credits', example=None):
             self.page.goto(self.origin + '/import.html')

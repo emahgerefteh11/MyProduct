@@ -17,6 +17,9 @@
         if (report?.sampleData !== false || !/^[1-9]\d{3}(?:0[1-9]|1[0-2])$/.test(a?.invoiceMonth)) {
             throw new Error('Save history from one explicit Google Cloud invoice month at a time.');
         }
+        if (a.gcpMixedBillingAccounts === true) {
+            throw new Error('Separate Google Cloud billing accounts before saving an invoice month.');
+        }
         if (!/^[A-Z]{3}$/.test(a.currency) || a.sources?.some(source => source.assumedCurrencyRows)) {
             throw new Error('The billing currency must be present on every row to save a month.');
         }

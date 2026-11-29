@@ -193,6 +193,7 @@
         if (!files.length || files.length > LIMITS.files) fail('', null, '', `Choose between 1 and ${LIMITS.files} files.`);
         const hashes = new Set(), currencies = new Set(), bases = new Set();
         const invoiceMonths = new Set();
+        let firstGcpAccount = '', gcpMixedBillingAccounts = false;
         const creditMarkers = new Set();
         let sawCreditMarker = false;
         let sawInvoiceMonthColumn = false, missingInvoiceMonths = 0, invalidInvoiceMonths = 0;
@@ -216,6 +217,7 @@
             const indices = Object.fromEntries(Object.keys(FIELDS).map(k => [k, file.headers.indexOf(mapping[k])]));
             const invoiceMonthIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'invoice.month') : -1;
             if (invoiceMonthIndex >= 0) sawInvoiceMonthColumn = true;
+            const gcpAccountIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'billing_account_id') : -1;
             const creditIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'atlasgcpcostbasis') : -1;
             if (creditIndex >= 0) sawCreditMarker = true;
             const source = {file: file.name, sha256: file.sha256, schema: config.format, costColumn: mapping.cost, costBasis: config.costBasis,
@@ -242,6 +244,11 @@
                 if (!invoiceMonth) missingInvoiceMonths++;
                 else if (/^[1-9]\d{3}(?:0[1-9]|1[0-2])$/.test(invoiceMonth)) invoiceMonths.add(invoiceMonth);
                 else invalidInvoiceMonths++;
+                if (!gcpMixedBillingAccounts && gcpAccountIndex >= 0) {
+                    const account = record.cells[gcpAccountIndex].trim().toUpperCase();
+                    if (account && firstGcpAccount && account !== firstGcpAccount) gcpMixedBillingAccounts = true;
+                    else if (account) firstGcpAccount = account;
+                }
                 let tags = {};
                 try {
                     const parsed = tagsOf(get('tags'));
@@ -312,6 +319,9 @@
         if (sawInvoiceMonthColumn && !invoiceMonth) {
             warnings.add('A single GCP invoice month could not be verified. This is an aggregate, not a billing-month snapshot.');
         }
+        if (sawInvoiceMonthColumn && gcpMixedBillingAccounts) {
+            warnings.add('Multiple Google Cloud billing accounts are present. This upload cannot be saved as a single invoice month.');
+        }
         if (!rowCount) fail('', null, '', 'No billing rows were available for validation.');
         if (errorCount) return {ok: false, errors, errorCount, warnings: [...warnings], report: null, rowCount};
         const currency = [...currencies][0] || null, digits = currencyDigits(currency);
@@ -343,7 +353,7 @@
             report = {sampleData: false, TotalBilledCost: reportTotal,
                 analysis: {schemaVersion: 1, generatedAt: new Date().toISOString(), importMethod: 'browser', currency,
                     costBasis: [...bases][0], sourceCount: sources.length, rowCount, sources, ...periods,
-                    ...(sawInvoiceMonthColumn ? {invoiceMonth, gcpCreditTreatment, invoiceTotal: decimalText(roundedTotal).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')} : {}),
+                    ...(sawInvoiceMonthColumn ? {invoiceMonth, gcpCreditTreatment, ...(gcpMixedBillingAccounts ? {gcpMixedBillingAccounts: true} : {}), invoiceTotal: decimalText(roundedTotal).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')} : {}),
                     reconciliation: {sourceTotal: totalNumber, reportTotal, difference: Number(Number(exactDifference).toFixed(8)) || 0, exactDifference}, warnings: [...warnings]},
                 allocation: {unallocatedProductCost: money(unProduct), unallocatedPlatformCost: money(unPlatform), unallocatedEnvironmentCost: money(unEnvironment)},
                 products: productList(products, totalNumber), services: list(services, 'ServiceCategory', totalNumber), environments: list(environments, 'Environment', totalNumber), providers: list(providers, 'ProviderName', totalNumber),
