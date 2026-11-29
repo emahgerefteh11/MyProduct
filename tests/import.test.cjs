@@ -396,3 +396,28 @@ test('FOCUS role mapping preserves legacy cloud exports and distinguishes host, 
     assert.equal(mixed.report.TotalBilledCost, 105);
     assert.match(mixed.warnings.join(' '), /provider breakdown mixes roles/);
 });
+
+test('mapped FOCUS entities retain labels and blank rows without changing normalized cloud identity', () => {
+    const file = source('BilledCost,EffectiveCost,BillingCurrency,ServiceProviderName,ResourceId\n'
+        + '75,70,USD,Vercel,platform\n25,20,USD,Database Company,db\n5,4,USD,,tax');
+    const config = B.detect(file.headers);
+    const validate = (cost, costBasis) => B.validate([file], [{...config, costBasis, mapping: {...config.mapping, provider: 'ServiceProviderName', cost}}]).report;
+    const billed = validate('BilledCost', 'billed');
+    assert.equal(billed.TotalBilledCost, 105);
+    assert.deepEqual(billed.analysis.focusEntities.map(e => [e.role, e.label, e.kind, e.cost]), [
+        ['service provider', 'Vercel', 'named', 75], ['service provider', 'Database Company', 'named', 25],
+        ['service provider', null, 'missing', 5],
+    ]);
+    assert.deepEqual(billed.providers.map(p => [p.ProviderName, p.BilledCost]), [['unknown', 105]]);
+    assert.ok(billed.resourceInventory.every(e => e.provider === 'unknown'));
+    const effective = validate('EffectiveCost', 'effective');
+    assert.equal(effective.TotalBilledCost, 94);
+    assert.deepEqual(effective.analysis.focusEntities.map(e => e.cost), [70, 20, 4]);
+    assert.equal(B.validate([file], [config]).report.analysis.focusEntities, undefined);
+    const many = source('BilledCost,BillingCurrency,ServiceProviderName\n' + Array.from({length: 12}, (_, i) => `1,USD,Seller ${i}\n`).join(''));
+    const manyConfig = B.detect(many.headers);
+    const truncated = B.validate([many], [{...manyConfig, mapping: {...manyConfig.mapping, provider: 'ServiceProviderName'}}]).report;
+    assert.equal(truncated.TotalBilledCost, 12);
+    assert.equal(truncated.analysis.focusEntities.length, 11);
+    assert.deepEqual(truncated.analysis.focusEntities.at(-1), {role: 'service provider', label: null, kind: 'other', cost: 2, rows: 2});
+});

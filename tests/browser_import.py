@@ -775,6 +775,30 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#warning-list')).to_contain_text('do not identify the infrastructure host')
         expect(self.page.locator('#source-rows')).to_contain_text('100')
 
+    def test_focus_billing_entity_labels_survive_preview_and_saved_dashboard(self):
+        self.choose([{'name': 'entities.csv', 'mimeType': 'text/csv', 'buffer':
+                      b'BilledCost,BillingCurrency,ServiceProviderName,ResourceId\n'
+                      b'75,USD,Vercel,platform\n25,USD,<b>Database Seller</b>,db\n-5,USD,,credit'}])
+        self.page.locator('#map-0-provider').select_option('ServiceProviderName')
+        self.validate()
+
+        def assert_labels():
+            panel = self.page.locator('#focus-entities')
+            expect(panel).to_be_visible()
+            expect(panel.get_by_role('row', name='service provider Vercel $75.00')).to_be_visible()
+            expect(panel.get_by_role('row', name='service provider <b>Database Seller</b> $25.00')).to_be_visible()
+            expect(panel.locator('tbody b')).to_have_count(0)
+            expect(panel.get_by_role('row', name='service provider No label supplied -$5.00')).to_be_visible()
+
+        assert_labels()
+        self.accept()
+        expect(self.page.locator('#kpi-total')).to_have_text('$95.00')
+        assert_labels()
+        self.page.reload()
+        assert_labels()
+        self.page.goto(self.origin + '/dashboard_demo.html')
+        expect(self.page.locator('#focus-entities')).to_be_hidden()
+
     def test_focus_cost_basis_tracks_canonical_mapping(self):
         self.choose([{'name': 'focus.csv', 'mimeType': 'text/csv',
                       'buffer': b'BilledCost,EffectiveCost,CustomAmount,BillingCurrency\n25,75,60,USD'}])

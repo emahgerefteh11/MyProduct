@@ -204,6 +204,9 @@
             for (const [label, value] of [[`Total ${report.analysis.costBasis} cost`, fmt(report.TotalBilledCost)], ['Billing rows', report.analysis.rowCount.toLocaleString()], ['Currency', report.analysis.currency || 'Unspecified']]) {
                 const card = node('div', null, 'metric'); card.append(node('span', label), node('strong', value)); $('preview-metrics').append(card);
             }
+            const entities = report.analysis.focusEntities || [];
+            $('focus-entities').hidden = !entities.length;
+            tableRows('focus-entity-rows', entities.map(e => [e.role, e.kind === 'named' ? e.label : e.kind === 'other' ? 'Other named entities' : 'No label supplied', fmt(e.cost)]));
             const period = report.analysis.usagePeriod;
             $('preview-period').textContent = `Observed usage: ${period.start || 'Unknown start'} → ${period.end || 'Unknown end'}${period.complete ? '' : ' (incomplete)'}.`;
             tableRows('source-rows', report.analysis.sources.map(s => [s.file, BillingImport.FORMATS[s.schema], s.rows.toLocaleString(), fmt(Number(s.sourceCostTotal)), s.costBasis]));

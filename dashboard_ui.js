@@ -37,7 +37,38 @@
         if (signed) target.append(node('p', 'Negative costs are shown to the left of the baseline. Costs may include credits or adjustments.', 'chart-footnote'));
     }
 
+    function renderFocusEntities(analysis) {
+        const rows = Array.isArray(analysis?.focusEntities) ? analysis.focusEntities.slice(0, 36) : [];
+        let panel = $('focus-entities');
+        if (!rows.length) { if (panel) panel.hidden = true; return; }
+        if (!panel) {
+            panel = node('section', null, 'card full-width');
+            panel.id = 'focus-entities';
+            const heading = node('h3', 'FOCUS billing entities'); heading.id = 'focus-entities-title';
+            panel.setAttribute('aria-labelledby', heading.id);
+            const help = node('p', 'Whole-report view of rows with a mapped FOCUS role. Labels are taken from the CSV. This view is separate from the infrastructure inventory. Up to ten named entities are shown per role.', 'subtitle');
+            const container = node('div', null, 'table-container'); container.tabIndex = 0;
+            container.setAttribute('role', 'region'); container.setAttribute('aria-label', 'FOCUS billing entity costs');
+            const table = node('table'), head = node('thead'), headerRow = node('tr'), body = node('tbody');
+            body.id = 'focus-entity-rows';
+            for (const label of ['Mapped role', 'Entity', 'Cost']) {
+                const cell = node('th', label); cell.scope = 'col'; headerRow.append(cell);
+            }
+            head.append(headerRow); table.append(head, body); container.append(table);
+            panel.append(heading, help, container);
+            $('table-services').closest('.card').before(panel);
+        }
+        panel.hidden = false;
+        $('focus-entity-rows').replaceChildren(...rows.map(entity => {
+            const label = entity.kind === 'named' ? entity.label : entity.kind === 'other' ? 'Other named entities' : 'No label supplied';
+            const row = node('tr'); row.append(node('td', entity.role), node('td', label), node('td', money(entity.cost)));
+            return row;
+        }));
+    }
+
     window.renderAtlasCharts = (scope, data, tco) => {
+        renderFocusEntities(data.analysis);
+
         const target = $('chart-tco');
         const entries = Object.entries(tco || {}).map(([label, value]) => ({label, value: number(value)})).filter(r => r.value !== 0);
         const total = entries.reduce((n, r) => n + r.value, 0);

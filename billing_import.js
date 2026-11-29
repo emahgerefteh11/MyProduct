@@ -203,6 +203,7 @@
         let sawCreditMarker = false;
         let sawInvoiceMonthColumn = false, missingInvoiceMonths = 0, invalidInvoiceMonths = 0;
         const total = zero(), unProduct = zero(), unPlatform = zero(), unEnvironment = zero();
+        const focusEntities = new Map();
         const products = new Map(), services = new Map(), environments = new Map(), platforms = new Map(), providers = new Map(), resources = new Map();
         const inventory = new Map(), unidentified = {cost: zero(), rows: 0};
         for (let index = 0; index < files.length; index++) {
@@ -275,6 +276,10 @@
                 const providerValue = get('provider');
                 if (!providerValue && focusRole && config.provider !== 'unknown') {
                     warnings.add('Blank mapped FOCUS provider roles are kept unknown instead of using the default provider.');
+                }
+                if (focusRole) {
+                    if (!focusEntities.has(focusRole)) focusEntities.set(focusRole, new Map());
+                    group(focusEntities.get(focusRole), providerValue || null, cost);
                 }
                 const provider = providerName(providerValue || (focusRole ? '' : config.provider));
                 if (provider === 'unknown') unknownProviders++;
@@ -352,6 +357,23 @@
             return [...map].map(([name, v]) => ({[key]: name, BilledCost: money(v.cost), rows: v.rows, pctOfTotal: pct(numericCost(v.cost), total)}))
                 .sort((a, b) => b.BilledCost - a.BilledCost);
         }
+        function focusEntityList() {
+            return [...focusEntities].flatMap(([role, groups]) => {
+                const byCost = [...groups].filter(([label]) => label !== null)
+                    .sort((a, b) => Math.abs(numericCost(b[1].cost)) - Math.abs(numericCost(a[1].cost)) || a[0].localeCompare(b[0]));
+                const item = (label, group, kind) => ({role, label, kind, cost: money(group.cost), rows: group.rows});
+                const visible = byCost.slice(0, 10).map(([label, group]) => item(label, group, 'named'));
+                if (byCost.length > 10) {
+                    const other = {cost: zero(), rows: 0};
+                    for (const [, group] of byCost.slice(10)) {
+                        add(other.cost, group.cost); other.rows += group.rows;
+                    }
+                    visible.push(item(null, other, 'other'));
+                }
+                if (groups.has(null)) visible.push(item(null, groups.get(null), 'missing'));
+                return visible;
+            });
+        }
         function productList(map, whole) {
             return list(map, 'Product', whole).map(p => {
                 const group = map.get(p.Product), cost = numericCost(group.cost);
@@ -373,6 +395,7 @@
             report = {sampleData: false, TotalBilledCost: reportTotal,
                 analysis: {schemaVersion: 1, generatedAt: new Date().toISOString(), importMethod: 'browser', currency,
                     costBasis: [...bases][0], sourceCount: sources.length, rowCount, sources, ...periods,
+                    ...(focusEntities.size ? {focusEntities: focusEntityList()} : {}),
                     ...(sawInvoiceMonthColumn ? {invoiceMonth, gcpCreditTreatment, ...(gcpMixedBillingAccounts ? {gcpMixedBillingAccounts: true} : {}), invoiceTotal: decimalText(roundedTotal).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')} : {}),
                     reconciliation: {sourceTotal: totalNumber, reportTotal, difference: Number(Number(exactDifference).toFixed(8)) || 0, exactDifference}, warnings: [...warnings]},
                 allocation: {unallocatedProductCost: money(unProduct), unallocatedPlatformCost: money(unPlatform), unallocatedEnvironmentCost: money(unEnvironment)},
