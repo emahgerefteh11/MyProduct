@@ -24,8 +24,8 @@ Before presenting, download the [original synthetic AWS CSV](../tests/fixtures/c
 Download [October](https://cloud-cost-atlas-demo.vercel.app/docs/demo/gcp-october.csv), [November](https://cloud-cost-atlas-demo.vercel.app/docs/demo/gcp-november.csv), and the [October correction](https://cloud-cost-atlas-demo.vercel.app/docs/demo/gcp-october-corrected.csv) before presenting.
 
 1. From the [homepage](https://cloud-cost-atlas-demo.vercel.app/), select **Import your billing**. Choose October alone, then **Review mappings** and **Validate & preview**. In **Billing account or export scope** enter `Atlas demo`, acknowledge the warnings, and select **Save invoice month**. October remains October even though one row describes September usage.
-2. Reload the import page and repeat for November under the same scope. Under **Compare Google Cloud invoices**, show **$100 in October**, **$130 in November**, and a **+$30** change.
-3. Import only the October correction. Use the same scope and confirm that it replaces October. The comparison now shows **$105 versus $130**, a **+$25** change. Refresh to show both periods are retained. Saving invoice history does not change the current dashboard report.
+2. Reload the import page and repeat for November under the same scope. Under **Compare Google Cloud invoices**, select **October** in **Earlier invoice** and **November** in **Later invoice**. Show **$100 in October**, **$130 in November**, and a **+$30** change.
+3. Import only the October correction. Use the same scope and confirm that it replaces October. The comparison now shows **$105 versus $130**, a **+$25** change. Refresh to show both periods are retained; reselect October and November if needed. Saving invoice history does not change the current dashboard report.
 4. Remove the two demo months afterward, or close the disposable browser session. This workflow does not connect to BigQuery.
 
 The public Vercel demo is versioned separately from the Pages build. Saved reports and invoice history belong to the browser and site where they were created. Opening the other site does not move or erase them.

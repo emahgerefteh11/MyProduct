@@ -4,6 +4,7 @@
     let selected = [], prepared = [], configs = [], validation = null, worker = null, sequence = 0, busy = false;
     const pending = new Map();
     let history = [];
+    const chosenInvoiceSlots = new Map();
     const invoiceMonthLabel = month => month.slice(0, 4) + '-' + month.slice(4);
     const formatInvoice = (total, currency, signDisplay = 'auto') =>
         new Intl.NumberFormat(undefined, {style: 'currency', currency, signDisplay}).format(total);
@@ -144,15 +145,30 @@
         $('invoice-history-status').textContent = history.length ? `${history.length} saved invoice month${history.length === 1 ? '' : 's'}.` : 'No invoice months saved in this browser yet.';
         $('invoice-compare').hidden = !history.length;
         const compareIds = ['invoice-earlier', 'invoice-later'];
-        const later = history.at(-1), earlier = later && history.findLast(s => InvoiceHistory.compare(s, later) !== null);
+        let [earlier, later] = compareIds.map(id => {
+            const entry = history.find(s => InvoiceHistory.slot(s) === chosenInvoiceSlots.get(id));
+            if (!entry) chosenInvoiceSlots.delete(id);
+            return entry;
+        });
+        if (!earlier && !later) {
+            for (let i = history.length - 1; i > 0 && !earlier; i--) {
+                const candidate = history[i];
+                earlier = history.findLast(s => InvoiceHistory.compare(s, candidate) !== null);
+                if (earlier) later = candidate;
+            }
+        } else if (!earlier) {
+            earlier = history.findLast(s => InvoiceHistory.compare(s, later) !== null);
+        } else if (!later) {
+            later = history.findLast(s => InvoiceHistory.compare(earlier, s) !== null);
+        }
         compareIds.forEach((id, index) => {
-            const select = $(id), previous = select.value;
+            const select = $(id);
             select.replaceChildren(...history.map(s => {
                 const option = node('option', `${invoiceMonthLabel(s.month)} · ${s.series} · ${s.currency} · ${InvoiceHistory.treatments[s.credits]}`);
                 option.value = s.id; return option;
             }));
-            if (history.some(s => s.id === previous)) select.value = previous;
-            else if (index ? later : earlier || history[0]) select.value = (index ? later : earlier || history[0]).id;
+            const selected = index ? later || history.at(-1) : earlier || history[0];
+            if (selected) select.value = selected.id;
         });
         $('invoice-rows').replaceChildren(...history.slice().reverse().map(s => {
             const row = node('tr');
@@ -218,7 +234,13 @@
     $('acknowledge').onchange = buttons;
     $('invoice-series').oninput = buttons;
     $('invoice-parts').onchange = buttons;
-    $('invoice-earlier').onchange = $('invoice-later').onchange = renderInvoiceDelta;
+    for (const id of ['invoice-earlier', 'invoice-later']) {
+        $(id).onchange = () => {
+            const selected = history.find(s => s.id === $(id).value);
+            if (selected) chosenInvoiceSlots.set(id, InvoiceHistory.slot(selected));
+            renderInvoiceDelta();
+        };
+    }
     $('save-invoice-button').onclick = () => action('Saving the invoice summary in this browser…', async () => {
         if (!canAccept() || !invoiceEligible(validation.report) || !hasPartsConfirmation(validation.report)) return;
         const report = validation.report, series = $('invoice-series').value, credits = $('invoice-credits').value;

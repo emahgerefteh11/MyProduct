@@ -221,7 +221,7 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#invoice-rows')).to_contain_text('$100.00')
 
     def test_gcp_invoice_history_retains_separate_months_and_requires_correction_confirmation(self):
-        def upload(month, total, marker='net_with_credits', example=None):
+        def upload(month, total, marker='net_with_credits', example=None, scope='Main account'):
             self.page.goto(self.origin + '/import.html')
             if example:
                 files = [str(ROOT / 'docs' / 'demo' / example)]
@@ -231,7 +231,7 @@ class BrowserImport(unittest.TestCase):
                            f"{month},{total},USD,Compute Engine,{marker},2026-09-29,2026-09-30\n").encode()}]
             self.choose(files)
             self.validate()
-            self.page.locator('#invoice-series').fill('Main account')
+            self.page.locator('#invoice-series').fill(scope)
             expect(self.page.locator('#save-invoice-button')).to_be_disabled()
             self.page.locator('#acknowledge').check()
 
@@ -244,6 +244,7 @@ class BrowserImport(unittest.TestCase):
         save('already saved')
         upload('202611', 130, example='gcp-november.csv')
         save('Invoice month saved')
+        expect(self.page.locator('#invoice-delta')).to_contain_text('+$30.00')
         self.page.reload()
         expect(self.page.locator('#invoice-delta')).to_contain_text('+$30.00')
         expect(self.page.locator('#invoice-rows tr')).to_have_count(2)
@@ -265,11 +266,22 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#invoice-rows')).to_contain_text('$105.00')
         upload('202612', 130, 'before_credits')
         save('Invoice month saved')
+        upload('202701', 180, scope='Other account')
+        save('Invoice month saved')
+        self.page.reload()
+        expect(self.page.locator('#invoice-delta')).to_contain_text('+$25.00')
+        earlier = self.page.locator('#invoice-earlier')
         later = self.page.locator('#invoice-later')
         later.select_option(label='2026-12 · Main account · USD · Before credits')
         expect(self.page.locator('#invoice-delta')).to_contain_text('same billing scope, currency, cost basis')
         self.page.once('dialog', lambda dialog: dialog.accept())
+        self.page.get_by_role('button', name='Remove 2027-01 for Other account').click()
+        expect(later.locator('option:checked')).to_have_text('2026-12 · Main account · USD · Before credits')
+        expect(earlier.locator('option:checked')).to_have_text('2026-10 · Main account · USD · After credits')
+        expect(self.page.locator('#invoice-delta')).to_contain_text('same billing scope, currency, cost basis')
+        self.page.once('dialog', lambda dialog: dialog.accept())
         self.page.get_by_role('button', name='Remove 2026-12 for Main account').click()
+        expect(self.page.locator('#invoice-delta')).to_contain_text('+$25.00')
         expect(self.page.locator('#invoice-rows tr')).to_have_count(2)
         self.page.goto(self.origin + '/preview/import.html')
         expect(self.page.locator('#invoice-history-status')).to_have_text('No invoice months saved in this browser yet.')
