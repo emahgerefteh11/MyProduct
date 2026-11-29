@@ -349,3 +349,17 @@ test('GCP history blocks known mixed accounts without persisting their identifie
         assert.doesNotMatch(JSON.stringify(saved), /fictional-account/i);
     }
 });
+
+test('GCP multipart invoice history requires explicit confirmation and keeps it out of saved summaries', () => {
+    const history = require('../report_store.js');
+    const make = (cost, name) => source(
+        `invoice.month,Cost,currency,service.description,AtlasGcpCostBasis\n202610,${cost},USD,Compute Engine,net_with_credits`, name);
+    const parts = [make(70, 'part-a.csv'), make(30, 'part-b.csv')];
+    const report = B.validate(parts, parts.map(f => B.detect(f.headers))).report;
+    assert.equal(report.TotalBilledCost, 100);
+    assert.throws(() => history.snapshotFor(report, 'Fixture'), /non-overlapping parts/);
+    assert.throws(() => history.snapshotFor(report, 'Fixture', undefined, 'true'), /non-overlapping parts/);
+    const snapshot = history.snapshotFor(report, 'Fixture', undefined, true);
+    assert.deepEqual(snapshot, {series: 'Fixture', month: '202610', currency: 'USD', basis: 'billed',
+        credits: 'net_with_credits', total: '100'});
+});

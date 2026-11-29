@@ -190,6 +190,36 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#open-report')).to_be_enabled()
         expect(self.page.locator('#save-invoice-button')).to_be_disabled()
 
+    def test_gcp_multipart_invoice_save_needs_distinct_confirmation(self):
+        def preview(files):
+            self.choose(files)
+            self.validate()
+            self.page.locator('#invoice-series').fill('Fixture')
+            self.page.locator('#acknowledge').check()
+            expect(self.page.locator('#invoice-parts-field')).to_contain_text('For a correction')
+            expect(self.page.locator('#invoice-parts')).not_to_be_checked()
+            expect(self.page.locator('#save-invoice-button')).to_be_disabled()
+            expect(self.page.locator('#open-report')).to_be_enabled()
+
+        preview([ROOT / 'docs/demo/gcp-october.csv', ROOT / 'docs/demo/gcp-october-corrected.csv'])
+        expect(self.page.locator('#invoice-rows tr')).to_have_count(0)
+        self.page.goto(self.origin + '/import.html')
+        header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis'
+        preview([{'name': f'part-{i}.csv', 'mimeType': 'text/csv',
+                  'buffer': (header + f'\n202610,{amount},USD,{service},net_with_credits').encode()}
+                 for i, (amount, service) in enumerate([(70, 'Compute Engine'), (30, 'Cloud Storage')])])
+        self.page.locator('#invoice-parts').check()
+        expect(self.page.locator('#save-invoice-button')).to_be_enabled()
+        self.page.locator('#back-mappings').click()
+        self.validate()
+        self.page.locator('#acknowledge').check()
+        expect(self.page.locator('#invoice-parts')).not_to_be_checked()
+        expect(self.page.locator('#save-invoice-button')).to_be_disabled()
+        self.page.locator('#invoice-parts').check()
+        self.page.locator('#save-invoice-button').click()
+        expect(self.page.locator('#invoice-save-status')).to_contain_text('Invoice month saved')
+        expect(self.page.locator('#invoice-rows')).to_contain_text('$100.00')
+
     def test_gcp_invoice_history_retains_separate_months_and_requires_correction_confirmation(self):
         def upload(month, total, marker='net_with_credits', example=None):
             self.page.goto(self.origin + '/import.html')

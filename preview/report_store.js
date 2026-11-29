@@ -12,7 +12,8 @@
     const declaredScope = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 80;
     const slot = snapshot => JSON.stringify([snapshot.series, snapshot.month]);
     const context = snapshot => JSON.stringify([snapshot.series, snapshot.currency, snapshot.basis, snapshot.credits]);
-    function snapshotFor(report, series, declaration) {
+    const requiresPartsConfirmation = report => report?.analysis?.sources?.length > 1 || report?.analysis?.sourceCount > 1;
+    function snapshotFor(report, series, declaration, confirmedParts = false) {
         const a = report?.analysis;
         if (report?.sampleData !== false || !/^[1-9]\d{3}(?:0[1-9]|1[0-2])$/.test(a?.invoiceMonth)) {
             throw new Error('Save history from one explicit Google Cloud invoice month at a time.');
@@ -22,6 +23,9 @@
         }
         if (!/^[A-Z]{3}$/.test(a.currency) || a.sources?.some(source => source.assumedCurrencyRows)) {
             throw new Error('The billing currency must be present on every row to save a month.');
+        }
+        if (requiresPartsConfirmation(report) && confirmedParts !== true) {
+            throw new Error('Confirm the files are non-overlapping parts of the same invoice delivery.');
         }
         if (!declaredScope(series)) throw new Error('Name the billing account or export scope using 1 to 80 characters.');
         if (!['billed', 'effective'].includes(a.costBasis) || !/^-?\d{1,16}(?:\.\d{1,4})?$/.test(a.invoiceTotal)) {
@@ -80,8 +84,8 @@
         save: report => access('readwrite', store => store.put(report, 'current')),
         clear: () => access('readwrite', store => store.delete('current')),
         getHistory: async () => await access('readonly', store => store.get(HISTORY)) || [],
-        saveMonth: (report, series, declaration, confirmedId) => {
-            const snapshot = snapshotFor(report, series, declaration);
+        saveMonth: (report, series, declaration, confirmedId, confirmedParts) => {
+            const snapshot = snapshotFor(report, series, declaration, confirmedParts);
             const id = root.crypto.randomUUID();
             return updateHistory(summaries => {
                 const existing = summaries.find(s => slot(s) === slot(snapshot));
@@ -98,7 +102,7 @@
             return next.length === summaries.length ? {outcome: 'changed'} : {outcome: 'removed', next};
         }),
     };
-    const history = Object.freeze({snapshotFor, compare, treatments, slot, declaredScope});
+    const history = Object.freeze({snapshotFor, compare, treatments, slot, declaredScope, requiresPartsConfirmation});
     root.InvoiceHistory = history;
     if (typeof module !== 'undefined' && module.exports) module.exports = history;
 })(globalThis);

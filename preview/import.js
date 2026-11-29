@@ -15,13 +15,14 @@
     function showError(message) { $('error').textContent = message; $('error').hidden = false; $('error').focus(); }
     function resetError() { $('error').hidden = true; $('error').textContent = ''; }
     function canAccept() { return validation?.ok && (!validation.warnings.length || $('acknowledge').checked); }
+    const hasPartsConfirmation = report => !InvoiceHistory.requiresPartsConfirmation(report) || $('invoice-parts').checked;
     function buttons() {
         document.querySelectorAll('button, select, input').forEach(el => { el.disabled = busy || el.hasAttribute('data-fixed-basis'); });
         $('read-files').disabled = busy || !selected.length;
         $('download-report').disabled = busy || !canAccept();
         $('open-report').disabled = busy || !canAccept();
         $('save-invoice-button').disabled = busy || !canAccept() || !invoiceEligible(validation.report)
-            || !InvoiceHistory.declaredScope($('invoice-series').value);
+            || !InvoiceHistory.declaredScope($('invoice-series').value) || !hasPartsConfirmation(validation?.report);
     }
     function showStep(step) {
         for (let n = 1; n <= 3; n++) {
@@ -116,6 +117,8 @@
         $('invoice-save-fields').hidden = !invoiceEligible(report);
         $('invoice-credit-field').hidden = a?.gcpCreditTreatment !== 'not_declared';
         $('invoice-credits').value = '';
+        $('invoice-parts-field').hidden = !InvoiceHistory.requiresPartsConfirmation(report);
+        $('invoice-parts').checked = false;
         $('invoice-save-status').hidden = true;
         const month = a?.invoiceMonth;
         const treatment = InvoiceHistory.treatments[a?.gcpCreditTreatment];
@@ -214,16 +217,18 @@
     $('back-mappings').onclick = () => { resetError(); validation = null; showStep(2); buttons(); };
     $('acknowledge').onchange = buttons;
     $('invoice-series').oninput = buttons;
+    $('invoice-parts').onchange = buttons;
     $('invoice-earlier').onchange = $('invoice-later').onchange = renderInvoiceDelta;
     $('save-invoice-button').onclick = () => action('Saving the invoice summary in this browser…', async () => {
-        if (!canAccept() || !invoiceEligible(validation.report)) return;
+        if (!canAccept() || !invoiceEligible(validation.report) || !hasPartsConfirmation(validation.report)) return;
         const report = validation.report, series = $('invoice-series').value, credits = $('invoice-credits').value;
-        let result = await ReportStore.saveMonth(report, series, credits);
-        const snapshot = InvoiceHistory.snapshotFor(report, series, credits);
+        const confirmedParts = $('invoice-parts').checked;
+        const snapshot = InvoiceHistory.snapshotFor(report, series, credits, confirmedParts);
+        let result = await ReportStore.saveMonth(report, series, credits, undefined, confirmedParts);
         if (result.outcome === 'confirm') {
             const older = result.summaries.find(s => InvoiceHistory.slot(s) === InvoiceHistory.slot(snapshot));
             if (confirm(`Replace ${invoiceMonthLabel(snapshot.month)} for ${snapshot.series}: ${formatInvoice(older.total, older.currency)} → ${formatInvoice(snapshot.total, snapshot.currency)}? Other months will not change.`)) {
-                result = await ReportStore.saveMonth(report, series, credits, older.id);
+                result = await ReportStore.saveMonth(report, series, credits, older.id, confirmedParts);
             } else result.outcome = 'cancelled';
         }
         renderInvoiceHistory(result.summaries);
