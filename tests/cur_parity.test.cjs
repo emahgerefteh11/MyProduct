@@ -914,3 +914,20 @@ test('GCP streamed REST rehearsal matches browser upload and only publishes comp
     assert.equal(jobs.size, 2);
     assert.equal(attempts, 4);
 });
+
+test('GCP manual invoice projection keeps signed detail and rounds unrounded amounts once', async () => {
+    // Synthetic normalized detail, rather than a claim to parse the console download envelope.
+    const invoice = Buffer.from([
+        'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis',
+        '202610,50.004,USD,Cloud Storage,net_with_credits',
+        '202610,49.004,USD,Compute Engine,net_with_credits',
+        '202610,-1.004,USD,Compute Engine,net_with_credits',
+        '202610,2.004,USD,,net_with_credits',
+    ].join('\n'));
+    const report = await upload(invoice);
+    assert.equal(report.TotalBilledCost, 100.01);
+    assert.equal(report.analysis.invoiceMonth, '202610');
+    assert.equal(report.analysis.gcpCreditTreatment, 'net_with_credits');
+    assert.equal(report.analysis.sources[0].sourceCostTotal, '100.008');
+    // The four individual amounts rounded to cents would instead sum to $100.
+});

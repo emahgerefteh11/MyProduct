@@ -87,6 +87,17 @@ The offline `makeGcpRestPageReader` rehearsal accepts the matching BigQuery resu
 
 The injected `makeBoundedGcpJsonPageReader` rehearsal separately caps decompressed result bodies before JSON parsing, both per page and across the query (24 MiB and 48 MiB default ceilings; lower limits can be configured). The existing 20 MiB projected CSV limit still applies. A row-count page size is not a byte cap. Oversized or malformed pages abort without replacing the accepted report. These are local resource limits, not query-cost limits. A live transport still needs authentication, its own wire-byte/deadline enforcement, status handling and approved query-cost settings. [BigQuery pagination](https://docs.cloud.google.com/bigquery/docs/paging-results)
 
+## Manual invoice check without a BigQuery export
+
+If an approved Google Cloud invoice or statement exists but there is no existing Standard export, the [Cloud Billing Cost table](https://docs.cloud.google.com/billing/docs/how-to/cost-table) can validate the manual import only. Atlas does not need to run a BigQuery query for this check.
+
+1. Select the exact finalized invoice or statement in **Billing → Cost table**. Reset the filters, choose **No grouping**, and confirm that the unfiltered footer matches the document header in the account's billing currency. If a month has split documents, use one explicit document; do not compare that subtotal to the whole account-month.
+2. Include **Unrounded cost** and **Service description** in the download. Keep signed credit, tax, adjustment and rounding rows even when the service or project is blank. Sum the original unrounded detail amounts and round once. Do not add credits again, sum the per-row rounded `Cost` values, count summary/header metadata as charges, or add document-level taxes already in the details.
+3. Inspect the downloaded layout locally. Make a separate UTF-8 CSV with one header and one row per charge. Map each signed **Unrounded cost** to `Cost`, preserve service description where present, and add the verified currency and `invoice.month` to each row. Set `AtlasGcpCostBasis` to `net_with_credits` only for a complete, verified set with the signed credits included. Do not use a guessed month from charge dates. If possible, omit billing and document IDs from the copy used by the browser.
+4. Validate via [Import billing](https://emahgerefteh11.github.io/MyProduct/import.html), then compare the resulting total to the same document and footer. Keep the source file and the comparison in an approved private workspace, not in the repository or chat. If saving a monthly snapshot, label its scope so that a Google-only invoice cannot be compared to an all-publisher month as if they are the same.
+
+Record **manual invoice reconciliation only**. This does not test the live connector, prove Standard export coverage, or measure owner/tag coverage. The base BigQuery pilot query selects service, not ownership. Report any unresolved document or rounding difference without changing Atlas's cost rules.
+
 ## Next
 
 An owner must identify the existing export and approve scoped read access before attempting the dry run. Keep finance reconciliation and live authorization separate from the local parity checks. Browser-local history does not sync between devices or accept connector revisions automatically. Live BigQuery execution, cloud spend, and hosted deployment require approval.
