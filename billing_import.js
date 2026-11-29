@@ -53,6 +53,13 @@
         return {headers, records};
     }
 
+    function mappedCostBasis(column) {
+        switch (String(column ?? '').toLowerCase()) {
+            case 'billedcost': return 'billed';
+            case 'effectivecost': return 'effective';
+            default: return null;
+        }
+    }
     function detect(headers, format) {
         const pick = (...names) => names.map(n => headers.find(h => h.toLowerCase() === n.toLowerCase())).find(Boolean) || '';
         const inferred = pick('BilledCost', 'EffectiveCost') ? 'focus' : pick('lineItem/UnblendedCost') ? 'aws'
@@ -79,7 +86,7 @@
         const serviceNames = {aws: ['lineItem/ProductCode', 'product/ProductName'], azure: ['ServiceName', 'ConsumedService', 'MeterCategory'], gcp: ['ServiceDescription', 'service.description', 'SkuDescription'], focus: ['ServiceName', 'ServiceCategory'], custom: ['Service', 'ServiceName', 'ServiceCategory']};
         mapping.cost = pick(...costNames[format]);
         mapping.service = pick(...serviceNames[format]);
-        return {format, provider: ['aws', 'azure', 'gcp'].includes(format) ? format : 'unknown', costBasis: mapping.cost.toLowerCase() === 'effectivecost' ? 'effective' : 'billed', mapping};
+        return {format, provider: ['aws', 'azure', 'gcp'].includes(format) ? format : 'unknown', costBasis: mappedCostBasis(mapping.cost) || 'billed', mapping};
     }
 
     // Exact decimal sums avoid accumulating binary floating-point rounding errors.
@@ -201,6 +208,11 @@
             if (!mapping.cost) { fail(file.name, null, 'Cost amount', 'Choose the column containing the cost amount.'); continue; }
             const invalidMapping = Object.entries(mapping).filter(([, value]) => value && !file.headers.includes(value));
             if (invalidMapping.length) { fail(file.name, null, '', 'A mapped column no longer exists. Review the mappings.'); continue; }
+            const canonicalBasis = config.format === 'focus' && mappedCostBasis(mapping.cost);
+            if (canonicalBasis && canonicalBasis !== config.costBasis) {
+                fail(file.name, null, mapping.cost, `The FOCUS column ${mapping.cost} requires the ${canonicalBasis} cost basis.`);
+                continue;
+            }
             const indices = Object.fromEntries(Object.keys(FIELDS).map(k => [k, file.headers.indexOf(mapping[k])]));
             const invoiceMonthIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'invoice.month') : -1;
             if (invoiceMonthIndex >= 0) sawInvoiceMonthColumn = true;
@@ -353,7 +365,7 @@
         amount(sum);
         return decimalText(sum).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
     }
-    const api = {LIMITS, FIELDS, FORMATS, parseCSV, detect, validate, dateOf, sumDecimalAmounts};
+    const api = {LIMITS, FIELDS, FORMATS, parseCSV, detect, validate, mappedCostBasis, dateOf, sumDecimalAmounts};
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.BillingImport = api;
 })(globalThis);

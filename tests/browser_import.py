@@ -707,6 +707,25 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#error-rows')).to_contain_text('identical contents')
         expect(self.page.locator('#open-report')).to_be_disabled()
 
+    def test_focus_cost_basis_tracks_canonical_mapping(self):
+        self.choose([{'name': 'focus.csv', 'mimeType': 'text/csv',
+                      'buffer': b'BilledCost,EffectiveCost,CustomAmount,BillingCurrency\n25,75,60,USD'}])
+        cost = self.page.locator('#map-0-cost')
+        basis = self.page.locator('#basis-0')
+        expect(basis).to_have_value('billed')
+        expect(basis).to_be_disabled()
+        cost.select_option('EffectiveCost')
+        expect(basis).to_have_value('effective')
+        expect(basis).to_be_disabled()
+        cost.select_option('CustomAmount')
+        expect(basis).to_be_enabled()
+        basis.select_option('billed')
+        cost.select_option('EffectiveCost')
+        self.validate()
+        expect(self.page.locator('#validation-badge')).to_have_text('READY TO REVIEW')
+        expect(self.page.locator('#source-rows')).to_contain_text('effective')
+        expect(self.page.locator('#source-rows')).to_contain_text('75')
+
     def test_mobile_mapping_preview_and_storage_failure_keeps_download(self):
         self.page.set_viewport_size({'width':390,'height':844})
         self.choose([{'name':'mobile.csv','mimeType':'text/csv','buffer':b'Cost,Product,Currency\n42,api,USD'}])
