@@ -750,6 +750,19 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#error-rows')).to_contain_text('identical contents')
         expect(self.page.locator('#open-report')).to_be_disabled()
 
+    def test_focus_provider_roles_are_not_guessed(self):
+        self.choose([{'name': 'roles.csv', 'mimeType': 'text/csv', 'buffer':
+                      b'BilledCost,BillingCurrency,HostProviderName,ServiceProviderName\n75,USD,Google Cloud,Google Cloud\n25,USD,Google Cloud,Marketplace Seller'}])
+        role = self.page.locator('#map-0-provider')
+        expect(role).to_have_value('')
+        self.validate()
+        expect(self.page.locator('#warning-list')).to_contain_text('Choose the Cloud provider column explicitly')
+        self.page.locator('#back-mappings').click()
+        role.select_option('ServiceProviderName')
+        self.validate()
+        expect(self.page.locator('#warning-list')).to_contain_text('do not identify the infrastructure host')
+        expect(self.page.locator('#source-rows')).to_contain_text('100')
+
     def test_focus_cost_basis_tracks_canonical_mapping(self):
         self.choose([{'name': 'focus.csv', 'mimeType': 'text/csv',
                       'buffer': b'BilledCost,EffectiveCost,CustomAmount,BillingCurrency\n25,75,60,USD'}])

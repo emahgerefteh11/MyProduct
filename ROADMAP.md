@@ -121,7 +121,7 @@ The dashboard now uses local charts with signed-cost handling for credits, chart
 *Persona Focus: Platform Engineering & Enterprise Architecture*
 - [ ] **Versioned FOCUS interoperability:** Test specific cost-and-usage CSV fields by provider, export and published FOCUS version. Existing field mapping remains partial rather than a conformance claim.
   - Keep billed and effective cost distinct. Canonical `BilledCost` and `EffectiveCost` fix the basis for those mappings; an explicitly mapped custom column can still use a manual basis.
-  - Test which party is represented by provider role fields before attributing costs or inferring cloud infrastructure. [FOCUS 1.4](https://focus.finops.org/docs/specification/v1-4/) distinguishes service provider, host and invoice issuer.
+  - Keep documented legacy ProviderName mapping; modern role fields are mapped explicitly. Warn if roles are mixed and do not fill blank mapped roles with a presumed cloud. [FOCUS 1.4](https://focus.finops.org/docs/specification/v1-4/) distinguishes service provider, host and invoice issuer.
   - Evaluate conformance-tested CSV/Parquet output separately from partial import support.
 - [ ] **Scalable Columnar Query Engine (DuckDB & Parquet):**
   - Replace memory-bound CSV parsing with an embedded **DuckDB** / **Apache Arrow** query engine to process 10M+ row enterprise billing files (5GB–50GB+) in seconds.

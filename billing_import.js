@@ -124,6 +124,10 @@
     function currencyDigits(currency) {
         return currency ? new Intl.NumberFormat('en-US', {style: 'currency', currency}).resolvedOptions().maximumFractionDigits : 2;
     }
+    const focusProviderRoles = new Map([
+        ['hostprovidername', 'host provider'], ['serviceprovidername', 'service provider'],
+        ['invoiceissuername', 'invoice issuer'],
+    ]);
     function providerName(value) {
         const p = String(value || '').trim().toLowerCase();
         if (/^(aws|amazon|amazon web services)(,? inc\.?)?$/.test(p)) return 'aws';
@@ -193,6 +197,7 @@
         if (!files.length || files.length > LIMITS.files) fail('', null, '', `Choose between 1 and ${LIMITS.files} files.`);
         const hashes = new Set(), currencies = new Set(), bases = new Set();
         const invoiceMonths = new Set();
+        const mappedFocusRoles = new Set();
         let firstGcpAccount = '', gcpMixedBillingAccounts = false;
         const creditMarkers = new Set();
         let sawCreditMarker = false;
@@ -214,6 +219,13 @@
                 fail(file.name, null, mapping.cost, `The FOCUS column ${mapping.cost} requires the ${canonicalBasis} cost basis.`);
                 continue;
             }
+            const focusRole = config.format === 'focus' ? focusProviderRoles.get(mapping.provider?.toLowerCase()) : null;
+            if (focusRole) {
+                mappedFocusRoles.add(focusRole);
+                if (focusRole !== 'host provider') warnings.add('FOCUS service provider and invoice issuer mappings do not identify the infrastructure host.');
+            } else if (config.format === 'focus' && !mapping.provider && file.headers.some(h => focusProviderRoles.has(h.toLowerCase()))) {
+                warnings.add('FOCUS host, service provider, and invoice issuer are different roles. Choose the Cloud provider column explicitly if you want these costs attributed by a role.');
+            }
             const indices = Object.fromEntries(Object.keys(FIELDS).map(k => [k, file.headers.indexOf(mapping[k])]));
             const invoiceMonthIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'invoice.month') : -1;
             if (invoiceMonthIndex >= 0) sawInvoiceMonthColumn = true;
@@ -223,7 +235,8 @@
             const source = {file: file.name, sha256: file.sha256, schema: config.format, costColumn: mapping.cost, costBasis: config.costBasis,
                 rows: 0, currencies: new Set(), missingCurrencyRows: 0, assumedCurrencyRows: 0, invalidDateFields: 0, invalidTagRows: 0, ambiguousAllocationTagRows: 0,
                 usagePeriod: {start: null, end: null}, billingPeriod: {start: null, end: null}, incompleteUsage: false, incompleteBilling: false,
-                columnMapping: {...mapping}, providerFallback: config.provider, delimiter: file.delimiter};
+                columnMapping: {...mapping}, providerFallback: focusRole ? 'unknown' : config.provider,
+                ...(focusRole ? {focusProviderRole: focusRole} : {}), delimiter: file.delimiter};
             const sourceTotal = zero(); bases.add(config.costBasis);
             if (config.format === 'gcp') warnings.add('GCP totals use the mapped cost column. Credits stored in separate fields are not applied automatically; use a net-cost column if needed.');
             for (const record of file.records) {
@@ -259,7 +272,11 @@
                 const platform = clean(get('platform')) || tags.platform || 'unknown';
                 const envRaw = clean(get('environment')) || tags.environment || '';
                 const environment = ({production: 'prod', development: 'dev', testing: 'test', staging: 'stage'})[envRaw.toLowerCase()] || envRaw.toLowerCase() || 'UnTagged';
-                const provider = providerName(get('provider') || config.provider);
+                const providerValue = get('provider');
+                if (!providerValue && focusRole && config.provider !== 'unknown') {
+                    warnings.add('Blank mapped FOCUS provider roles are kept unknown instead of using the default provider.');
+                }
+                const provider = providerName(providerValue || (focusRole ? '' : config.provider));
                 if (provider === 'unknown') unknownProviders++;
                 const service = serviceName(get('service'));
                 if (!get('service')) warnings.add('Some rows have no service value and are grouped as UnknownService.');
@@ -305,6 +322,9 @@
         if (sources.some(s => s.invalidTagRows)) warnings.add('Some tags could not be parsed. Review the unallocated spend and map product/platform columns where available.');
         if (sources.some(s => s.ambiguousAllocationTagRows)) warnings.add('Some ownership tags have conflicting values for the same name. Atlas ignored those tags; explicit mapped columns still take precedence. Review unallocated spend.');
         if (sources.some(s => s.invalidDateFields)) warnings.add('Some period fields are missing or invalid. Observed date ranges are incomplete.');
+        if (mappedFocusRoles.size > 1) {
+            warnings.add('These files map different FOCUS provider roles. Combined cost is unchanged, but the provider breakdown mixes roles.');
+        }
         if (unknownProviders) warnings.add(`${unknownProviders} rows have an unknown provider. Review provider mapping before generating infrastructure templates.`);
         warnings.add('Browser import summarizes cost and explicit tags. Hardware sizing, resource-name inference, and utilization are not analyzed.');
         if (files.length > 1) warnings.add('Only identical whole files are detected as duplicates. Check that exports do not contain overlapping billing rows.');

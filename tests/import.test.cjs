@@ -363,3 +363,36 @@ test('GCP multipart invoice history requires explicit confirmation and keeps it 
     assert.deepEqual(snapshot, {series: 'Fixture', month: '202610', currency: 'USD', basis: 'billed',
         credits: 'net_with_credits', total: '100'});
 });
+
+test('FOCUS role mapping preserves legacy cloud exports and distinguishes host, seller and issuer', () => {
+    for (const [label, provider] of [['Amazon Web Services', 'aws'], ['Microsoft', 'azure'], ['Google Cloud', 'gcp']]) {
+        const legacy = check(`BilledCost,BillingCurrency,ProviderName,PublisherName,InvoiceIssuerName\n100,USD,${label},Publisher,${label}`);
+        assert.equal(legacy.report.providers[0].ProviderName, provider);
+        assert.equal(legacy.report.providers[0].BilledCost, 100);
+        assert.doesNotMatch(legacy.warnings.join(' '), /Choose the Cloud provider column explicitly/);
+    }
+    const modern = source('BilledCost,BillingCurrency,HostProviderName,ServiceProviderName,InvoiceIssuerName\n' +
+        '75,USD,Google Cloud,Google Cloud,Google Cloud\n25,USD,Google Cloud,Marketplace seller,Google Cloud');
+    const detected = B.detect(modern.headers);
+    assert.equal(detected.mapping.provider, '');
+    const auto = B.validate([modern], [detected]);
+    assert.equal(auto.report.providers[0].ProviderName, 'unknown');
+    assert.match(auto.warnings.join(' '), /different roles/);
+    const mapped = (file, provider, fallback = 'unknown') => {
+        const config = B.detect(file.headers);
+        return {...config, provider: fallback, mapping: {...config.mapping, provider}};
+    };
+    const host = B.validate([modern], [mapped(modern, 'HostProviderName')]).report;
+    const seller = B.validate([modern], [mapped(modern, 'ServiceProviderName')]);
+    assert.equal(host.providers[0].BilledCost, 100);
+    assert.equal(host.analysis.sources[0].focusProviderRole, 'host provider');
+    assert.deepEqual(seller.report.providers.map(p => [p.ProviderName, p.BilledCost]), [['gcp', 75], ['unknown', 25]]);
+    assert.match(seller.warnings.join(' '), /do not identify the infrastructure host/);
+    const tax = source('BilledCost,BillingCurrency,HostProviderName,ServiceProviderName,InvoiceIssuerName\n5,USD,,,Google Cloud', 'tax');
+    const taxReport = B.validate([tax], [mapped(tax, 'HostProviderName', 'gcp')]);
+    assert.equal(taxReport.report.providers[0].ProviderName, 'unknown');
+    assert.match(taxReport.warnings.join(' '), /instead of using the default provider/);
+    const mixed = B.validate([modern, tax], [mapped(modern, 'HostProviderName'), mapped(tax, 'InvoiceIssuerName')]);
+    assert.equal(mixed.report.TotalBilledCost, 105);
+    assert.match(mixed.warnings.join(' '), /provider breakdown mixes roles/);
+});
