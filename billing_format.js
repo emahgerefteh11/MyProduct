@@ -18,5 +18,12 @@
         const shown = new Intl.NumberFormat('en-US', {useGrouping: false, maximumFractionDigits: 8}).format(approximate);
         return `${hasExact ? 'about ' : ''}${sign}${shown}${unit}`;
     }
-    root.BillingFormat = {roundingDifference};
+    function entityCost(entity, currency, formatRounded) {
+        const raw = entity?.exactCost;
+        if (typeof raw !== 'string' || raw.length > 512 || !/^-?(?:0|[1-9]\d*)\.\d+$/.test(raw)) return formatRounded(entity.cost);
+        const [whole, fraction] = raw.split('.');
+        const unit = typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? ` ${currency}` : '';
+        return `${whole.replace(/^-/, '−')}.${fraction.slice(0, 10)}${fraction.length > 10 ? '…' : ''}${unit}`;
+    }
+    root.BillingFormat = {roundingDifference, entityCost};
 })(globalThis);

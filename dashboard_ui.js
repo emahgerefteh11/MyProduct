@@ -46,7 +46,7 @@
             panel.id = 'focus-entities';
             const heading = node('h3', 'FOCUS billing entities'); heading.id = 'focus-entities-title';
             panel.setAttribute('aria-labelledby', heading.id);
-            const help = node('p', 'Whole-report view of rows with a mapped FOCUS role. Labels are taken from the CSV. This view is separate from the infrastructure inventory. Up to ten named entities are shown per role.', 'subtitle');
+            const help = node('p', 'Whole-report view of rows with a mapped FOCUS role. Labels are taken from the CSV. This view is separate from the infrastructure inventory. Up to ten named entities are shown per role. Rows can show more decimal places than the rounded bill total.', 'subtitle');
             const container = node('div', null, 'table-container'); container.tabIndex = 0;
             container.setAttribute('role', 'region'); container.setAttribute('aria-label', 'FOCUS billing entity costs');
             const table = node('table'), head = node('thead'), headerRow = node('tr'), body = node('tbody');
@@ -61,7 +61,7 @@
         panel.hidden = false;
         $('focus-entity-rows').replaceChildren(...rows.map(entity => {
             const label = entity.kind === 'named' ? entity.label : entity.kind === 'other' ? 'Other named entities' : 'No label supplied';
-            const row = node('tr'); row.append(node('td', entity.role), node('td', label), node('td', money(entity.cost)));
+            const row = node('tr'); row.append(node('td', entity.role), node('td', label), node('td', BillingFormat.entityCost(entity, analysis.currency, money)));
             return row;
         }));
     }

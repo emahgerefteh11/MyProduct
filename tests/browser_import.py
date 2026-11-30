@@ -799,6 +799,26 @@ class BrowserImport(unittest.TestCase):
         self.page.goto(self.origin + '/dashboard_demo.html')
         expect(self.page.locator('#focus-entities')).to_be_hidden()
 
+    def test_focus_fractional_entity_costs_survive_dashboard_reload(self):
+        for currency, charge, credit, total in [('USD', '0.004', '-0.0005', '$0.01'), ('JPY', '0.49', '-0.05', '¥1')]:
+            self.page.goto(self.origin + '/import.html')
+            rows = ''.join(f'{charge},{currency},Seller {i}\n' for i in range(3))
+            body = f'BilledCost,BillingCurrency,ServiceProviderName\n{rows}{credit},{currency},Credit\n'
+            self.choose([{'name': 'entity.csv', 'mimeType': 'text/csv', 'buffer': body.encode()}])
+            self.page.locator('#map-0-provider').select_option('ServiceProviderName')
+            self.validate()
+
+            def assert_amounts():
+                cells = self.page.locator('#focus-entity-rows')
+                expect(cells.get_by_text(f'{charge} {currency}', exact=True)).to_have_count(3)
+                expect(cells.get_by_text(f'−{credit[1:]} {currency}', exact=True)).to_be_visible()
+
+            assert_amounts()
+            self.accept()
+            expect(self.page.locator('#kpi-total')).to_have_text(total)
+            self.page.reload()
+            assert_amounts()
+
     def test_focus_seller_and_host_stay_distinct_in_adoption(self):
         def fixture(role, cost, resource):
             body = (f'BilledCost,BillingCurrency,{role},ResourceId,SubAccountId,RegionId,ServiceName\n'

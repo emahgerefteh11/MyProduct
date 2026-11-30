@@ -421,3 +421,15 @@ test('mapped FOCUS entities retain labels and blank rows without changing normal
     assert.equal(truncated.analysis.focusEntities.length, 11);
     assert.deepEqual(truncated.analysis.focusEntities.at(-1), {role: 'service provider', label: null, kind: 'other', cost: 2, rows: 2});
 });
+
+test('FOCUS entity subtotals keep signed fractional currency units without changing report rounding', () => {
+    for (const [currency, charge, credit, expected] of [['USD', '0.004', '-0.0005', 0.01], ['JPY', '0.49', '-0.05', 1]]) {
+        const file = source(`BilledCost,BillingCurrency,ServiceProviderName\n${[1, 2, 3].map(n => `${charge}0,${currency},Seller ${n}`).join('\n')}\n${credit},${currency},Credit`);
+        const config = B.detect(file.headers); config.mapping.provider = 'ServiceProviderName';
+        const result = B.validate([file], [config]);
+        assert.equal(result.ok, true);
+        const report = JSON.parse(JSON.stringify(result.report));
+        assert.equal(report.TotalBilledCost, expected);
+        assert.deepEqual(report.analysis.focusEntities.map(e => [e.cost, e.exactCost]), [[0, charge], [0, charge], [0, charge], [0, credit]]);
+    }
+});

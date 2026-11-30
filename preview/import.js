@@ -208,7 +208,7 @@
             }
             const entities = report.analysis.focusEntities || [];
             $('focus-entities').hidden = !entities.length;
-            tableRows('focus-entity-rows', entities.map(e => [e.role, e.kind === 'named' ? e.label : e.kind === 'other' ? 'Other named entities' : 'No label supplied', fmt(e.cost)]));
+            tableRows('focus-entity-rows', entities.map(e => [e.role, e.kind === 'named' ? e.label : e.kind === 'other' ? 'Other named entities' : 'No label supplied', BillingFormat.entityCost(e, report.analysis.currency, fmt)]));
             const period = report.analysis.usagePeriod;
             $('preview-period').textContent = `Observed usage: ${period.start || 'Unknown start'} → ${period.end || 'Unknown end'}${period.complete ? '' : ' (incomplete)'}.`;
             tableRows('source-rows', report.analysis.sources.map(s => [s.file, BillingImport.FORMATS[s.schema], s.rows.toLocaleString(), fmt(Number(s.sourceCostTotal)), s.costBasis]));

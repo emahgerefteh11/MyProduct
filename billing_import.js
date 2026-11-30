@@ -361,7 +361,14 @@
             return [...focusEntities].flatMap(([role, groups]) => {
                 const byCost = [...groups].filter(([label]) => label !== null)
                     .sort((a, b) => Math.abs(numericCost(b[1].cost)) - Math.abs(numericCost(a[1].cost)) || a[0].localeCompare(b[0]));
-                const item = (label, group, kind) => ({role, label, kind, cost: money(group.cost), rows: group.rows});
+                const item = (label, group, kind) => {
+                    const entry = {role, label, kind, cost: money(group.cost), rows: group.rows};
+                    const round = rounded(group.cost, digits);
+                    if (add({...group.cost}, {n: -round.n, s: round.s}).n !== 0n) {
+                        entry.exactCost = decimalText(group.cost).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+                    }
+                    return entry;
+                };
                 const visible = byCost.slice(0, 10).map(([label, group]) => item(label, group, 'named'));
                 if (byCost.length > 10) {
                     const other = {cost: zero(), rows: 0};
