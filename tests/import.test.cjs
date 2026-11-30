@@ -457,3 +457,23 @@ test('GCP comparison CSV contains only selected month totals with validated fiel
     assert.equal(H.comparisonCSV(earlier, {...later, credits: 'unknown'}), null);
     assert.equal(H.comparisonCSV(later, earlier), null);
 });
+
+test('GCP comparison explains incompatible pairs without allowing an export', () => {
+    const H = require('../report_store.js');
+    const earlier = {series: 'Same scope', month: '202610', currency: 'USD', basis: 'billed',
+        credits: 'net_with_credits', total: '100', accountMarker: 'a'.repeat(64)};
+    const later = {...earlier, month: '202611', total: '130'};
+    const failures = [
+        [undefined, 'missing'], [{...later, month: '202610'}, 'same-month'], [{...later, month: '202609'}, 'order'],
+        [{...later, series: 'Another scope'}, 'scope'], [{...later, accountMarker: 'b'.repeat(64)}, 'account'],
+        [{...later, currency: 'JPY'}, 'currency'], [{...later, basis: 'effective'}, 'basis'],
+        [{...later, credits: 'unknown'}, 'unknown-credits'], [{...later, credits: 'before_credits'}, 'credits'],
+    ];
+    for (const [choice, reason] of failures) {
+        assert.equal(H.comparisonBlock(earlier, choice), reason);
+        assert.equal(H.compare(earlier, choice), null);
+        assert.equal(H.comparisonCSV(earlier, choice), null);
+    }
+    assert.equal(H.comparisonBlock(earlier, later), null);
+    assert.equal(H.compare(earlier, later), '30');
+});

@@ -39,9 +39,20 @@
         return {series: series.trim(), month: a.invoiceMonth, currency: a.currency, basis: a.costBasis,
             credits, total: a.invoiceTotal};
     }
+    function comparisonBlock(earlier, later) {
+        if (!earlier || !later) return 'missing';
+        if (earlier.month === later.month) return 'same-month';
+        if (earlier.month > later.month) return 'order';
+        if (earlier.series !== later.series) return 'scope';
+        if (differentAccounts(earlier, later)) return 'account';
+        if (earlier.currency !== later.currency) return 'currency';
+        if (earlier.basis !== later.basis) return 'basis';
+        if (!hasTreatment(earlier.credits) || !hasTreatment(later.credits)) return 'unknown-credits';
+        if (earlier.credits !== later.credits) return 'credits';
+        return null;
+    }
     function compare(earlier, later) {
-        if (!earlier || !later || earlier.month >= later.month || !hasTreatment(earlier.credits)
-            || context(earlier) !== context(later) || differentAccounts(earlier, later)) return null;
+        if (comparisonBlock(earlier, later) !== null) return null;
         const places = Math.max(...[earlier, later].map(r => r.total.split('.')[1]?.length || 0));
         const scale = raw => {
             const [whole, fraction = ''] = raw.replace(/^-/, '').split('.');
@@ -141,7 +152,7 @@
             return next.length === summaries.length ? {outcome: 'changed'} : {outcome: 'removed', next};
         }),
     };
-    const history = Object.freeze({snapshotFor, compare, comparisonCSV, treatments, slot, declaredScope, requiresPartsConfirmation, knownAccount, differentAccounts});
+    const history = Object.freeze({snapshotFor, compare, comparisonBlock, comparisonCSV, treatments, slot, declaredScope, requiresPartsConfirmation, knownAccount, differentAccounts});
     root.InvoiceHistory = history;
     if (typeof module !== 'undefined' && module.exports) module.exports = history;
 })(globalThis);

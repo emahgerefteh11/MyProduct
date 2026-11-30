@@ -140,10 +140,21 @@
     function renderInvoiceDelta() {
         const [earlier, later] = selectedInvoices();
         refreshComparisonDownload();
+        const block = InvoiceHistory.comparisonBlock(earlier, later);
+        const messages = {
+            missing: 'Choose an earlier and a later invoice to see the change.',
+            'same-month': 'Both selections are from the same invoice month. Choose a different month.',
+            order: 'The earlier invoice comes after the later invoice. Swap the two selections.',
+            scope: 'The billing scopes have different labels. Choose two months saved under the same account and document scope.',
+            account: 'These CSVs identify different billing accounts. No change was calculated.',
+            currency: 'The currencies differ. Choose two months with the same currency; Atlas does not convert them.',
+            basis: 'One month uses billed costs and the other uses effective costs. Choose two with the same cost basis.',
+            'unknown-credits': 'The credit treatment is unknown for at least one month. Reimport that month and confirm its treatment only if you know it.',
+            credits: 'One month includes credits and the other does not. Choose two months that treat credits the same way.',
+        };
         const delta = InvoiceHistory.compare(earlier, later);
         $('invoice-delta').textContent = history.length < 2 ? 'Save another invoice month to compare.'
-            : InvoiceHistory.differentAccounts(earlier, later) ? 'These CSVs identify different billing accounts. No change was calculated.'
-            : delta === null ? 'Choose two months in order with the same billing scope, currency, cost basis, and known credit treatment.'
+            : block ? messages[block]
             : `Change from ${invoiceMonthLabel(earlier.month)} (${formatInvoice(earlier.total, earlier.currency)}) to ${invoiceMonthLabel(later.month)} (${formatInvoice(later.total, later.currency)}): ${formatInvoice(delta, later.currency, 'exceptZero')}.`
                 + (InvoiceHistory.knownAccount(earlier) && InvoiceHistory.knownAccount(later)
                     ? ' CSV account IDs match; document scope is still user-declared.' : ' Comparison relies on your declared scope.');
