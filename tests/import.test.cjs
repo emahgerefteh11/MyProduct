@@ -442,3 +442,18 @@ test('known GCP account mismatches do not compare; redacted summaries remain dec
     assert.equal(H.compare(april, {...may, accountMarker: 'b'.repeat(64)}), null);
     assert.equal(H.compare(april, {...may, accountMarker: undefined}), '30');
 });
+
+test('GCP comparison CSV contains only selected month totals with validated fields and account evidence', () => {
+    const H = require('../report_store.js');
+    const earlier = {series: '=not included', id: 'private', month: '202610', currency: 'USD', basis: 'billed',
+        credits: 'net_with_credits', total: '130.12', accountMarker: 'a'.repeat(64)};
+    const later = {...earlier, month: '202611', total: '105.00'};
+    const output = H.comparisonCSV(earlier, later);
+    assert.match(output, /202610,202611,USD,billed,net_with_credits,130.12,105.00,-25.12,account_ids_match\r\n$/);
+    assert.doesNotMatch(output, /not included|private|aaaaaaaa/);
+    assert.match(H.comparisonCSV(earlier, {...later, accountMarker: undefined}), /declared_scope\r\n$/);
+    assert.equal(H.comparisonCSV(earlier, {...later, accountMarker: 'b'.repeat(64)}), null);
+    assert.equal(H.comparisonCSV(earlier, {...later, total: '=1+2'}), null);
+    assert.equal(H.comparisonCSV(earlier, {...later, credits: 'unknown'}), null);
+    assert.equal(H.comparisonCSV(later, earlier), null);
+});

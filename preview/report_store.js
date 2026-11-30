@@ -51,6 +51,20 @@
         const abs = (delta < 0n ? -delta : delta).toString().padStart(places + 1, '0');
         return (delta < 0n ? '-' : '') + (places ? abs.slice(0, -places) + '.' + abs.slice(-places) : abs);
     }
+    function comparisonCSV(earlier, later) {
+        const valid = snapshot => snapshot && /^[1-9]\d{3}(?:0[1-9]|1[0-2])$/.test(snapshot.month)
+            && /^[A-Z]{3}$/.test(snapshot.currency) && ['billed', 'effective'].includes(snapshot.basis)
+            && hasTreatment(snapshot.credits) && typeof snapshot.total === 'string' && /^-?\d{1,16}(?:\.\d{1,4})?$/.test(snapshot.total);
+        if (!valid(earlier) || !valid(later)) return null;
+        const delta = compare(earlier, later);
+        if (delta === null) return null;
+        const scopeEvidence = knownAccount(earlier) && knownAccount(later) ? 'account_ids_match' : 'declared_scope';
+        // Only validated, fixed-format values leave the browser; never export the scope label, record IDs or match markers.
+        const header = 'earlier_invoice_month,later_invoice_month,currency,cost_basis,credit_treatment,earlier_total,later_total,change,account_scope_evidence';
+        const row = [earlier.month, later.month, earlier.currency, earlier.basis, earlier.credits,
+            earlier.total, later.total, delta, scopeEvidence];
+        return header + '\r\n' + row.join(',') + '\r\n';
+    }
     async function access(mode, operation) {
         if (!root.indexedDB) throw new Error('Browser storage is unavailable. Download the report or enable site storage to open it here.');
         const db = await new Promise((resolve, reject) => {
@@ -127,7 +141,7 @@
             return next.length === summaries.length ? {outcome: 'changed'} : {outcome: 'removed', next};
         }),
     };
-    const history = Object.freeze({snapshotFor, compare, treatments, slot, declaredScope, requiresPartsConfirmation, knownAccount, differentAccounts});
+    const history = Object.freeze({snapshotFor, compare, comparisonCSV, treatments, slot, declaredScope, requiresPartsConfirmation, knownAccount, differentAccounts});
     root.InvoiceHistory = history;
     if (typeof module !== 'undefined' && module.exports) module.exports = history;
 })(globalThis);

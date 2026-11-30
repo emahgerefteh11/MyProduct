@@ -28,6 +28,8 @@ The browser accepts this flattened projection, not raw nested BigQuery result JS
 3. In **Compare Google Cloud invoices**, choose two months. The difference is only shown for the same named scope, currency, cost basis, and known credit treatment. Unknown or conflicting credit treatment still allows viewing totals, but not a delta.
 4. Re-import a correction under the same scope and confirm the replacement. A same-total retry changes nothing. A correction never adds to the previous total or changes another month. Remove an incorrect saved summary before replacing it with an incompatible currency or cost treatment.
 
+**Download comparison CSV** exports only the two selected months, totals, currency, basis, credit treatment, change, and whether the CSV account IDs matched or scope was declared. It omits scope labels, raw rows, account IDs, and account match markers. Confirm the amounts are appropriate to share; document scope still needs to be verified separately.
+
 Invoice summaries and any account match markers stay in this browser on this site, separate from report downloads. Matching IDs do not verify that Google-only and all-publishers exports use the same document scope. Original CSVs and report details are not kept in history. Opening or clearing the current dashboard report does not change your saved months. The design preview keeps separate history.
 
 ## Verify a completed result before accepting a revision
