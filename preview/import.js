@@ -21,6 +21,7 @@
         document.querySelectorAll('button, select, input').forEach(el => { el.disabled = busy || el.hasAttribute('data-fixed-basis'); });
         $('read-files').disabled = busy || !selected.length;
         $('download-report').disabled = busy || !canAccept();
+        refreshComparisonDownload();
         $('open-report').disabled = busy || !canAccept();
         $('save-invoice-button').disabled = busy || !canAccept() || !invoiceEligible(validation.report)
             || !InvoiceHistory.declaredScope($('invoice-series').value) || !hasPartsConfirmation(validation?.report);
@@ -130,9 +131,15 @@
                 + (validation?.hasInvoiceAccount ? ' Atlas can check the account ID against other saved months in this browser.' : ' No complete account ID is available. History relies on the scope you declare.')
                 + (a.gcpCreditTreatment === 'unverified' ? ' Credit treatment is unverified, so no change will be calculated.' : '');
     }
+    function selectedInvoices() {
+        return ['invoice-earlier', 'invoice-later'].map(id => history.find(s => s.id === $(id).value));
+    }
+    function refreshComparisonDownload() {
+        $('download-invoice-comparison').disabled = busy || InvoiceHistory.comparisonCSV(...selectedInvoices()) === null;
+    }
     function renderInvoiceDelta() {
-        const earlier = history.find(s => s.id === $('invoice-earlier').value);
-        const later = history.find(s => s.id === $('invoice-later').value);
+        const [earlier, later] = selectedInvoices();
+        refreshComparisonDownload();
         const delta = InvoiceHistory.compare(earlier, later);
         $('invoice-delta').textContent = history.length < 2 ? 'Save another invoice month to compare.'
             : InvoiceHistory.differentAccounts(earlier, later) ? 'These CSVs identify different billing accounts. No change was calculated.'
@@ -278,10 +285,18 @@
         $('invoice-save-status').textContent = message[result.outcome];
         $('invoice-save-status').hidden = false;
     });
+    function download(content, type, filename) {
+        const url = URL.createObjectURL(new Blob([content], {type}));
+        const anchor = node('a'); anchor.href = url; anchor.download = filename; document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    $('download-invoice-comparison').onclick = () => {
+        if (busy) return;
+        const csv = InvoiceHistory.comparisonCSV(...selectedInvoices());
+        if (csv !== null) download(csv, 'text/csv;charset=utf-8', 'atlas-invoice-comparison.csv');
+    };
     $('download-report').onclick = () => {
         if (!canAccept()) return;
-        const url = URL.createObjectURL(new Blob([JSON.stringify(validation.report, null, 2)], {type: 'application/json'}));
-        const anchor = node('a'); anchor.href = url; anchor.download = 'report_data.json'; document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        download(JSON.stringify(validation.report, null, 2), 'application/json', 'report_data.json');
     };
     $('open-report').onclick = () => action('Saving your accepted report in this browser…', async () => {
         if (!canAccept()) return;

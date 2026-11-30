@@ -307,6 +307,7 @@ class BrowserImport(unittest.TestCase):
         save('202610', 105, account_b, 'different billing account')
         save('202610', 105, '', 'correction has no complete account ID')
         expect(self.page.locator('#invoice-rows tr')).to_have_count(1)
+        expect(self.page.locator('#download-invoice-comparison')).to_be_disabled()
         expect(self.page.locator('#invoice-rows')).to_contain_text('$100.00')
 
         save('202611', 130, account_a.lower(), 'Invoice month saved')
@@ -321,8 +322,27 @@ class BrowserImport(unittest.TestCase):
         self.assertNotIn(account_a, json.dumps(history))
         self.assertNotIn(account_b, json.dumps(history))
 
+        def download_comparison():
+            with self.page.expect_download() as info:
+                self.page.locator('#download-invoice-comparison').click()
+            self.assertEqual(info.value.suggested_filename, 'atlas-invoice-comparison.csv')
+            return Path(info.value.path()).read_text()
+
+        summary = download_comparison()
+        self.assertNotIn('Atlas scope', summary)
+        self.assertNotIn(account_a, summary)
+        self.assertNotIn(history[0]['accountMarker'], summary)
+        self.assertEqual(list(csv.DictReader(io.StringIO(summary))), [{
+            'earlier_invoice_month': '202610', 'later_invoice_month': '202611', 'currency': 'USD',
+            'cost_basis': 'billed', 'credit_treatment': 'net_with_credits', 'earlier_total': '105',
+            'later_total': '130', 'change': '25', 'account_scope_evidence': 'account_ids_match',
+        }])
+
         save('202612', 140, 'REDACTED', 'Invoice month saved')
         expect(self.page.locator('#invoice-delta')).to_contain_text('Comparison relies on your declared scope')
+        self.assertTrue(download_comparison().strip().endswith(',declared_scope'))
+        self.page.locator('#invoice-later').select_option(label='2026-11 · Atlas scope · USD · After credits')
+        expect(self.page.locator('#download-invoice-comparison')).to_be_disabled()
         with self.page.expect_download() as info:
             self.page.locator('#download-report').click()
         raw = Path(info.value.path()).read_text()

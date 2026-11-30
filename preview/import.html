@@ -90,6 +90,7 @@
                     <label class="field" for="invoice-later">Later invoice<select id="invoice-later"></select></label>
                 </div>
                 <p id="invoice-delta" role="status"></p>
+                <div class="actions"><p id="invoice-download-note" class="muted small">Exports the selected totals and change, without scope labels or account identifiers. Review the amounts before sharing.</p><button id="download-invoice-comparison" class="secondary" type="button" aria-describedby="invoice-download-note" disabled>Download comparison CSV</button></div>
                 <div class="table-scroll"><table><thead><tr><th scope="col">Billing scope</th><th scope="col">Invoice month</th><th scope="col">Total</th><th scope="col">Cost treatment</th><th scope="col">Storage</th></tr></thead><tbody id="invoice-rows"></tbody></table></div>
             </div>
         </section>
