@@ -2,6 +2,7 @@
 (function (root) {
     'use strict';
     const DATABASE = 'cloud-cost-atlas-design-preview', STORE = 'reports', HISTORY = 'gcp-invoice-history';
+    const ACCOUNT_KEY = 'gcp-invoice-account-key';
     const MAX_MONTHS = 120;
     const treatments = Object.freeze({
         net_with_credits: 'After credits',
@@ -12,6 +13,8 @@
     const declaredScope = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 80;
     const slot = snapshot => JSON.stringify([snapshot.series, snapshot.month]);
     const context = snapshot => JSON.stringify([snapshot.series, snapshot.currency, snapshot.basis, snapshot.credits]);
+    const knownAccount = snapshot => typeof snapshot?.accountMarker === 'string' && /^[0-9a-f]{64}$/.test(snapshot.accountMarker);
+    const differentAccounts = (a, b) => knownAccount(a) && knownAccount(b) && a.accountMarker !== b.accountMarker;
     const requiresPartsConfirmation = report => report?.analysis?.sources?.length > 1 || report?.analysis?.sourceCount > 1;
     function snapshotFor(report, series, declaration, confirmedParts = false) {
         const a = report?.analysis;
@@ -38,7 +41,7 @@
     }
     function compare(earlier, later) {
         if (!earlier || !later || earlier.month >= later.month || !hasTreatment(earlier.credits)
-            || context(earlier) !== context(later)) return null;
+            || context(earlier) !== context(later) || differentAccounts(earlier, later)) return null;
         const places = Math.max(...[earlier, later].map(r => r.total.split('.')[1]?.length || 0));
         const scale = raw => {
             const [whole, fraction = ''] = raw.replace(/^-/, '').split('.');
@@ -79,18 +82,40 @@
             return () => result;
         });
     }
+    async function invoiceAccountKey() {
+        const stored = await access('readonly', store => store.get(ACCOUNT_KEY));
+        if (stored) return stored;
+        const candidate = await root.crypto.subtle.generateKey({name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+        // A serialized read/write transaction keeps concurrent tabs on the same key.
+        return access('readwrite', store => {
+            const request = store.get(ACCOUNT_KEY);
+            let key;
+            request.onsuccess = () => {
+                key = request.result || candidate;
+                if (!request.result) store.put(key, ACCOUNT_KEY);
+            };
+            return () => key;
+        });
+    }
     root.ReportStore = {
         get: () => access('readonly', store => store.get('current')),
         save: report => access('readwrite', store => store.put(report, 'current')),
         clear: () => access('readwrite', store => store.delete('current')),
         getHistory: async () => await access('readonly', store => store.get(HISTORY)) || [],
-        saveMonth: (report, series, declaration, confirmedId, confirmedParts) => {
+        invoiceAccountKey,
+        saveMonth: (report, series, declaration, confirmedId, confirmedParts, accountMarker) => {
             const snapshot = snapshotFor(report, series, declaration, confirmedParts);
+            if (accountMarker !== undefined) {
+                snapshot.accountMarker = accountMarker;
+                if (!knownAccount(snapshot)) throw new Error('The browser-local account check failed. Validate your files again.');
+            }
             const id = root.crypto.randomUUID();
             return updateHistory(summaries => {
                 const existing = summaries.find(s => slot(s) === slot(snapshot));
                 if (existing && context(existing) !== context(snapshot)) return {outcome: 'incompatible'};
-                if (existing?.total === snapshot.total) return {outcome: 'unchanged'};
+                if (summaries.some(s => s.series === snapshot.series && differentAccounts(s, snapshot))) return {outcome: 'account-mismatch'};
+                if (knownAccount(existing) && !knownAccount(snapshot) && existing.total !== snapshot.total) return {outcome: 'account-required'};
+                if (existing?.total === snapshot.total && (!knownAccount(snapshot) || knownAccount(existing))) return {outcome: 'unchanged'};
                 if (existing && existing.id !== confirmedId) return {outcome: 'confirm'};
                 if (!existing && confirmedId) return {outcome: 'changed'};
                 if (!existing && summaries.length >= MAX_MONTHS) return {outcome: 'full'};
@@ -102,7 +127,7 @@
             return next.length === summaries.length ? {outcome: 'changed'} : {outcome: 'removed', next};
         }),
     };
-    const history = Object.freeze({snapshotFor, compare, treatments, slot, declaredScope, requiresPartsConfirmation});
+    const history = Object.freeze({snapshotFor, compare, treatments, slot, declaredScope, requiresPartsConfirmation, knownAccount, differentAccounts});
     root.InvoiceHistory = history;
     if (typeof module !== 'undefined' && module.exports) module.exports = history;
 })(globalThis);

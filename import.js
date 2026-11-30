@@ -124,7 +124,8 @@
         $('invoice-save-help').textContent = !month ? 'This upload is not one verified invoice month. Separate exports by the invoice.month field before saving.'
             : a.gcpMixedBillingAccounts === true ? 'Separate Google Cloud billing accounts before saving an invoice month.'
             : !invoiceEligible(report) ? 'History needs an explicit billing currency on every row.'
-            : `Invoice ${invoiceMonthLabel(month)}${treatment ? ' · ' + treatment : ''}. Use a unique scope label per account and billing scope. Atlas cannot verify that separate uploads use the same account.`
+            : `Invoice ${invoiceMonthLabel(month)}${treatment ? ' · ' + treatment : ''}. Use a unique label per account and document scope, not the account ID.`
+                + (validation?.hasInvoiceAccount ? ' Atlas can check the account ID against other saved months in this browser.' : ' No complete account ID is available. History relies on the scope you declare.')
                 + (a.gcpCreditTreatment === 'unverified' ? ' Credit treatment is unverified, so no change will be calculated.' : '');
     }
     function renderInvoiceDelta() {
@@ -132,8 +133,11 @@
         const later = history.find(s => s.id === $('invoice-later').value);
         const delta = InvoiceHistory.compare(earlier, later);
         $('invoice-delta').textContent = history.length < 2 ? 'Save another invoice month to compare.'
+            : InvoiceHistory.differentAccounts(earlier, later) ? 'These CSVs identify different billing accounts. No change was calculated.'
             : delta === null ? 'Choose two months in order with the same billing scope, currency, cost basis, and known credit treatment.'
-            : `Change from ${invoiceMonthLabel(earlier.month)} (${formatInvoice(earlier.total, earlier.currency)}) to ${invoiceMonthLabel(later.month)} (${formatInvoice(later.total, later.currency)}): ${formatInvoice(delta, later.currency, 'exceptZero')}`;
+            : `Change from ${invoiceMonthLabel(earlier.month)} (${formatInvoice(earlier.total, earlier.currency)}) to ${invoiceMonthLabel(later.month)} (${formatInvoice(later.total, later.currency)}): ${formatInvoice(delta, later.currency, 'exceptZero')}.`
+                + (InvoiceHistory.knownAccount(earlier) && InvoiceHistory.knownAccount(later)
+                    ? ' CSV account IDs match; document scope is still user-declared.' : ' Comparison relies on your declared scope.');
     }
     function renderInvoiceHistory(summaries) {
         history = [...summaries].sort((a, b) => a.month.localeCompare(b.month) || a.series.localeCompare(b.series));
@@ -247,11 +251,13 @@
         const report = validation.report, series = $('invoice-series').value, credits = $('invoice-credits').value;
         const confirmedParts = $('invoice-parts').checked;
         const snapshot = InvoiceHistory.snapshotFor(report, series, credits, confirmedParts);
-        let result = await ReportStore.saveMonth(report, series, credits, undefined, confirmedParts);
+        const accountMarker = validation.hasInvoiceAccount
+            ? await ask('invoice-account-marker', {key: await ReportStore.invoiceAccountKey(), series: snapshot.series}) : undefined;
+        let result = await ReportStore.saveMonth(report, series, credits, undefined, confirmedParts, accountMarker);
         if (result.outcome === 'confirm') {
             const older = result.summaries.find(s => InvoiceHistory.slot(s) === InvoiceHistory.slot(snapshot));
             if (confirm(`Replace ${invoiceMonthLabel(snapshot.month)} for ${snapshot.series}: ${formatInvoice(older.total, older.currency)} → ${formatInvoice(snapshot.total, snapshot.currency)}? Other months will not change.`)) {
-                result = await ReportStore.saveMonth(report, series, credits, older.id, confirmedParts);
+                result = await ReportStore.saveMonth(report, series, credits, older.id, confirmedParts, accountMarker);
             } else result.outcome = 'cancelled';
         }
         renderInvoiceHistory(result.summaries);
@@ -261,6 +267,8 @@
             unchanged: 'This summary is already saved. Nothing was added.',
             cancelled: 'Replacement cancelled. The saved invoice did not change.',
             incompatible: 'That scope and month already has a different currency, cost basis, or credit treatment. Nothing changed. Use a distinct scope for different reports or remove an incorrect saved month first.',
+            'account-mismatch': 'This scope label is already used by a different billing account. Nothing changed. Use a distinct label.',
+            'account-required': 'This correction has no complete account ID but the saved month does. Nothing changed. Use a correction with the same account ID or save under a different label.',
             full: 'History is full (120 months). Remove a saved month before adding another.',
             confirm: 'The saved month changed in another tab. Review it before replacing it.',
             changed: 'The saved month changed in another tab. Review it before replacing it.',

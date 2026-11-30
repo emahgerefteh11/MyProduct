@@ -286,6 +286,49 @@ class BrowserImport(unittest.TestCase):
         self.page.goto(self.origin + '/preview/import.html')
         expect(self.page.locator('#invoice-history-status')).to_have_text('No invoice months saved in this browser yet.')
 
+    def test_gcp_history_blocks_known_cross_account_comparison_and_replacement(self):
+        account_a, account_b = '012345-6789AB-CDEF01', '987654-3210FE-DCBA98'
+
+        def save(month, cost, account, expected, *, confirm=False):
+            self.page.goto(self.origin + '/import.html')
+            body = (f'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis,billing_account_id\n'
+                    f'{month},{cost},USD,Compute Engine,net_with_credits,{account}\n')
+            self.choose([{'name': 'month.csv', 'mimeType': 'text/csv', 'buffer': body.encode()}])
+            self.validate()
+            self.page.locator('#invoice-series').fill('Atlas scope')
+            self.page.locator('#acknowledge').check()
+            if confirm:
+                self.page.once('dialog', lambda dialog: dialog.accept())
+            self.page.locator('#save-invoice-button').click()
+            expect(self.page.locator('#invoice-save-status')).to_contain_text(expected)
+
+        save('202610', 100, account_a, 'Invoice month saved')
+        save('202611', 130, account_b, 'different billing account')
+        save('202610', 105, account_b, 'different billing account')
+        save('202610', 105, '', 'correction has no complete account ID')
+        expect(self.page.locator('#invoice-rows tr')).to_have_count(1)
+        expect(self.page.locator('#invoice-rows')).to_contain_text('$100.00')
+
+        save('202611', 130, account_a.lower(), 'Invoice month saved')
+        expect(self.page.locator('#invoice-delta')).to_contain_text('+$30.00')
+        expect(self.page.locator('#invoice-delta')).to_contain_text('CSV account IDs match')
+        save('202610', 105, account_a, 'Invoice month replaced', confirm=True)
+        self.page.reload()
+        expect(self.page.locator('#invoice-delta')).to_contain_text('+$25.00')
+        history = self.page.evaluate('ReportStore.getHistory()')
+        self.assertRegex(history[0]['accountMarker'], r'^[0-9a-f]{64}$')
+        self.assertEqual(history[0]['accountMarker'], history[1]['accountMarker'])
+        self.assertNotIn(account_a, json.dumps(history))
+        self.assertNotIn(account_b, json.dumps(history))
+
+        save('202612', 140, 'REDACTED', 'Invoice month saved')
+        expect(self.page.locator('#invoice-delta')).to_contain_text('Comparison relies on your declared scope')
+        with self.page.expect_download() as info:
+            self.page.locator('#download-report').click()
+        raw = Path(info.value.path()).read_text()
+        self.assertNotIn('accountMarker', raw)
+        self.assertNotIn(account_a, raw)
+
     def test_preview_explains_rounded_cost_without_negative_zero(self):
         for currency, raw, delta in [
             ('KWD', '1.2344', '−0.0004 KWD'),

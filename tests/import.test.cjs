@@ -433,3 +433,12 @@ test('FOCUS entity subtotals keep signed fractional currency units without chang
         assert.deepEqual(report.analysis.focusEntities.map(e => [e.cost, e.exactCost]), [[0, charge], [0, charge], [0, charge], [0, credit]]);
     }
 });
+
+test('known GCP account mismatches do not compare; redacted summaries remain declared', () => {
+    const H = require('../report_store.js');
+    const april = {series: 'Atlas', month: '202604', currency: 'USD', basis: 'billed', credits: 'net_with_credits', total: '100', accountMarker: 'a'.repeat(64)};
+    const may = {...april, month: '202605', total: '130'};
+    assert.equal(H.compare(april, may), '30');
+    assert.equal(H.compare(april, {...may, accountMarker: 'b'.repeat(64)}), null);
+    assert.equal(H.compare(april, {...may, accountMarker: undefined}), '30');
+});
