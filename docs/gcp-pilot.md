@@ -62,6 +62,18 @@ The query below selects the account-month, not an invoice or statement number. F
 
 If the month has multiple documents, list which are in scope and demonstrate that they collectively cover the queried rows, or prove a narrower query slice before comparing one document. For example, $100 Google plus $25 partner can correctly total $125 for the account-month; comparing against the $100 Google invoice alone wrongly suggests a $25 discrepancy. In a split-invoice month the Standard export's publisher, seller and transaction fields can help establish the split, but are not themselves document IDs. If the mapping is not demonstrated, record **document reconciliation not verified**; the separate upload/connector same-snapshot test can still pass. [Google Cloud split invoicing](https://docs.cloud.google.com/billing/docs/how-to/split-invoice)
 
+### Record the three independent totals
+
+Keep the record in the approved private workspace. Confirm all amounts are from the same account, finalized invoice month, currency, and document scope. Prefer an already finalized month with verified export coverage rather than waiting for the current month.
+
+| Evidence | What to record |
+| --- | --- |
+| Finalized billing document | The exact invoice's billed total or the statement's **Total new activity**. A payment transaction, previous balance, or selected project's spend is a different amount. |
+| Google Cloud Cost table | The unfiltered footer for that exact document, with **No grouping**. Record whether there are split documents, later adjustments, or separately issued memos. |
+| Atlas | The net total using the same complete export, or the manual Cost table CSV if no export is available. Keep the path and same-input parity result separate from the invoice outcome. |
+
+If the document header and unfiltered footer differ, stop the invoice reconciliation and account for the gap before interpreting Atlas's difference. Multiple invoices or a credit/debit memo can explain a gap without a parser error. Do not adjust Atlas's cost rules to make the numbers match. When the header and footer agree, compare Atlas to that amount and log one outcome: reconciled, explained variance, or unresolved. An unexplained gap is not a release pass. [Google Cloud: header and footer totals](https://docs.cloud.google.com/billing/docs/how-to/cost-table#about_totals_in_the_invoice_header_and_the_cost_table_footer)
+
 ### Candidate GoogleSQL for the dry run
 
 Use an allowlisted Standard table or an approved view that exposes these fields. Replace the illustrative table name under review, not from user-entered UI text; bind the account and month as named `STRING` parameters. Preserve original cost and individual signed credits because the Atlas projection applies credits once. No usage-month filter, cost-type filter, aggregation, or `LIMIT`. Inspect the actual partition configuration independently and dry-run the exact query. Add a partition predicate only if its coverage is independently known to include the complete approved invoice. Do not require a project label or drop account-level charges. [BigQuery partition guidance](https://docs.cloud.google.com/bigquery/docs/querying-partitioned-tables) This query has not been executed against BigQuery.
