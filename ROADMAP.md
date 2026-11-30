@@ -4,6 +4,8 @@ A holistic, multi-phase roadmap aligned with the **FinOps Foundation Framework (
 
 ## Current delivery sequence
 
+[Release status and pilot gates](docs/release-status.md) separates the public demo, tested main behavior, and checks that still need approved live access.
+
 1. **Trustworthy reporting (implemented in this iteration):** fix provider/tag attribution; expose report provenance, currency assumptions, source reconciliation, and unallocated spend; reject invalid or incompatible inputs; keep simulated insights in demo mode.
 2. **Guided import (implemented):** browser CSV upload, schema/column mapping, full-row validation preview, local report storage, JSON download, and an explicit path from sample data to a customer's first report. Browser reports cover costs and explicit allocation; advanced naming and hardware analysis remain in the Python workflow.
 3. **Modern dashboard UI (implemented):** shared visual system across the home, dashboard, import and adoption screens; responsive navigation, local charts, product drill-downs, accessible controls and polished report states.
