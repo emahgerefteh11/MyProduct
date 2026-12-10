@@ -260,6 +260,11 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#invoice-rows')).to_contain_text('$105.00')
         expect(self.page.locator('#invoice-rows')).to_contain_text('$130.00')
         self.assertIsNone(self.page.evaluate('ReportStore.get()'))
+        with self.page.expect_download() as comparison:
+            self.page.locator('#download-invoice-comparison').click()
+        downloaded = list(csv.reader(io.StringIO(Path(comparison.value.path()).read_text())))
+        self.assertEqual(downloaded[1][:2], ['202610', '202611'])
+        self.assertEqual(downloaded[1][5:8], ['105', '130', '25'])
 
         upload('202610', 130, 'before_credits')
         save('different currency, cost basis, or credit treatment')
@@ -352,6 +357,33 @@ class BrowserImport(unittest.TestCase):
         raw = Path(info.value.path()).read_text()
         self.assertNotIn('accountMarker', raw)
         self.assertNotIn(account_a, raw)
+
+    def test_focus_overlap_warning_survives_export_and_report_reload(self):
+        identity = 'BillingCurrency,InvoiceIssuerName,BillingAccountId,InvoiceId,InvoiceDetailId,'
+        invoice = identity + 'InvoiceDetailGrain,InvoiceIssueStatus,BilledCost\n'
+        invoice += 'USD,Demo Issuer,Demo Account,I-1,D-1,"{""ServiceName"":""Compute""}",Issued,105\n'
+        usage = identity + 'BilledCost\nUSD,Demo Issuer,Demo Account,I-1,D-1,100\n'
+        self.choose([
+            {'name': 'invoice.csv', 'mimeType': 'text/csv', 'buffer': invoice.encode()},
+            {'name': 'usage.csv', 'mimeType': 'text/csv', 'buffer': usage.encode()},
+        ])
+        self.validate()
+        warning = 'same invoice detail'
+        expect(self.page.locator('#warning-list')).to_contain_text(warning)
+        expect(self.page.locator('#download-report')).to_be_disabled()
+        expect(self.page.locator('#open-report')).to_be_disabled()
+        self.page.locator('#acknowledge').check()
+        with self.page.expect_download() as info:
+            self.page.locator('#download-report').click()
+        report = json.loads(Path(info.value.path()).read_text())
+        self.assertEqual(report['TotalBilledCost'], 205)
+        self.assertTrue(any(warning in note for note in report['analysis']['warnings']))
+        self.page.locator('#open-report').click()
+        self.page.wait_for_url('**/dashboard.html?source=import')
+        for _ in range(2):
+            self.page.locator('.quality-panel summary').click()
+            expect(self.page.locator('#report-warnings')).to_contain_text(warning)
+            self.page.reload()
 
     def test_preview_explains_rounded_cost_without_negative_zero(self):
         for currency, raw, delta in [

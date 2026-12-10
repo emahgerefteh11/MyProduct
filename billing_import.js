@@ -198,6 +198,8 @@
         const hashes = new Set(), currencies = new Set(), bases = new Set();
         const invoiceMonths = new Set();
         const mappedFocusRoles = new Set();
+        const focusInvoiceDetails = new Map();
+        let focusInvoiceOverlap = false;
         let firstGcpAccount = '', gcpMixedBillingAccounts = false;
         const creditMarkers = new Set();
         let sawCreditMarker = false;
@@ -228,6 +230,13 @@
                 warnings.add('FOCUS host, service provider, and invoice issuer are different roles. Choose the Cloud provider column explicitly if you want these costs attributed by a role.');
             }
             const indices = Object.fromEntries(Object.keys(FIELDS).map(k => [k, file.headers.indexOf(mapping[k])]));
+            const focusColumns = config.format === 'focus' && files.length > 1
+                ? ['InvoiceIssuerName', 'BillingAccountId', 'InvoiceId', 'InvoiceDetailId', 'BillingCurrency',
+                    'InvoiceDetailGrain', 'InvoiceIssueStatus'].map(name => file.headers.findIndex(h => h.toLowerCase() === name.toLowerCase()))
+                : [];
+            const focusDataset = focusColumns.length && focusColumns.slice(0, 5).every(i => i >= 0)
+                ? (focusColumns[5] >= 0 && focusColumns[6] >= 0 ? 1 : focusColumns[5] < 0 && focusColumns[6] < 0 ? 2 : 0)
+                : 0;
             const invoiceMonthIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'invoice.month') : -1;
             if (invoiceMonthIndex >= 0) sawInvoiceMonthColumn = true;
             const gcpAccountIndex = config.format === 'gcp' ? file.headers.findIndex(h => h.toLowerCase() === 'billing_account_id') : -1;
@@ -252,6 +261,16 @@
                 if (currency) { currencies.add(currency); source.currencies.add(currency); }
                 else source.missingCurrencyRows++;
                 if (!explicitCurrency && assumed) source.assumedCurrencyRows++;
+                if (focusDataset && !focusInvoiceOverlap) {
+                    const identity = focusColumns.slice(0, 5).map(i => record.cells[i].trim());
+                    if (identity.every(Boolean) && /^[A-Z]{3}$/.test(identity[4])) {
+                        const key = JSON.stringify(identity);
+                        const matched = focusInvoiceDetails.get(key) || 0;
+                        // A detail can repeat within one dataset; only the cross-dataset match is a warning.
+                        focusInvoiceOverlap = matched !== 0 && matched !== focusDataset;
+                        focusInvoiceDetails.set(key, focusDataset);
+                    }
+                }
                 const creditMarker = /^cost$/i.test(mapping.cost) ? record.cells[creditIndex]?.trim() : '';
                 creditMarkers.add(creditMarker === 'net_with_credits' || creditMarker === 'before_credits' ? creditMarker : null);
                 const invoiceMonth = record.cells[invoiceMonthIndex]?.trim() || '';
@@ -332,6 +351,7 @@
         }
         if (unknownProviders) warnings.add(`${unknownProviders} rows have an unknown provider. Review provider mapping before generating infrastructure templates.`);
         warnings.add('Browser import summarizes cost and explicit tags. Hardware sizing, resource-name inference, and utilization are not analyzed.');
+        if (focusInvoiceOverlap) warnings.add('These FOCUS Invoice Detail and Cost and Usage files contain rows for the same invoice detail. Combining them can double-count spend. Import one dataset at a time and compare the totals separately.');
         if (files.length > 1) warnings.add('Only identical whole files are detected as duplicates. Check that exports do not contain overlapping billing rows.');
         const invoiceMonth = sawInvoiceMonthColumn && invoiceMonths.size === 1 && !missingInvoiceMonths && !invalidInvoiceMonths
             ? [...invoiceMonths][0] : null;

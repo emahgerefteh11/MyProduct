@@ -477,3 +477,45 @@ test('GCP comparison explains incompatible pairs without allowing an export', ()
     assert.equal(H.comparisonBlock(earlier, later), null);
     assert.equal(H.compare(earlier, later), '30');
 });
+
+{
+const signature = /same invoice/i;
+const cols = 'BillingCurrency,InvoiceIssuerName,BillingAccountId,InvoiceId,InvoiceDetailId,';
+const grain = '"{""ServiceName"":""Compute""}"';
+const invoice = (issuer, account) => cols + 'InvoiceDetailGrain,InvoiceIssueStatus,BilledCost\n' +
+    ['D1,' + grain + ',Issued,450', 'D2,' + grain + ',Issued,1000', 'D3,' + grain + ',Issued,128.63']
+        .map(r => 'USD,' + issuer + ',' + account + ',I-1,' + r).join('\n');
+const usage = (issuer, account, rows = ['D1,400', 'D1,50', 'D2,1000']) => cols + 'BilledCost\n' +
+    rows.map(r => 'USD,' + issuer + ',' + account + ',I-1,' + r).join('\n');
+function validate(...inputs) {
+    const files = inputs.map((input, i) => ({
+        name: 'sample-' + i + '.csv', delimiter: ',',
+        sha256: crypto.createHash('sha256').update(input).digest('hex'), ...B.parseCSV(input, ',')
+    }));
+    const result = B.validate(files, files.map(f => B.detect(f.headers)), '');
+    assert.equal(result.ok, true);
+    return result;
+}
+test('warns on overlapping invoice and usage without changing totals', () => {
+    const result = validate(invoice('Issuer A', 'Account A'), usage('Issuer A', 'Account A'));
+    assert.equal(result.report.TotalBilledCost, 3028.63);
+    assert.match(result.warnings.join('\n'), signature);
+    assert.match(result.report.analysis.warnings.join('\n'), signature);
+    assert.match(validate(usage('Issuer A', 'Account A'), invoice('Issuer A', 'Account A')).warnings.join('\n'), signature);
+});
+test('does not warn on different issuer, different account, standalone files, or usage partitions', () => {
+    const a = invoice('Issuer A', 'Account A'), u = usage('Issuer A', 'Account A');
+    for (const [expected, ...files] of [
+        [3028.63, a, usage('Issuer B', 'Account A')],
+        [3028.63, a, usage('Issuer A', 'Account B')],
+        [3028.63, a, u.replaceAll(',I-1,', ',I-2,')],
+        [3028.63, a, u.replaceAll(',D1,', ',D4,').replaceAll(',D2,', ',D5,')],
+        [1578.63, a], [1450, u],
+        [1450, usage('Issuer A', 'Account A', ['D1,400', 'D1,50']), usage('Issuer A', 'Account A', ['D2,1000'])]
+    ]) {
+        const result = validate(...files);
+        assert.equal(result.report.TotalBilledCost, expected);
+        assert.doesNotMatch(result.warnings.join('\n'), signature);
+    }
+});
+}
