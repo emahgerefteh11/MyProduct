@@ -16,7 +16,12 @@
     function showError(message) { $('error').textContent = message; $('error').hidden = false; $('error').focus(); }
     function resetError() { $('error').hidden = true; $('error').textContent = ''; }
     function canAccept() { return validation?.ok && (!validation.warnings.length || $('acknowledge').checked); }
-    const hasPartsConfirmation = report => !InvoiceHistory.requiresPartsConfirmation(report) || $('invoice-parts').checked;
+    const hasPartsConfirmation = report => !InvoiceHistory.requiresPartsConfirmation(report) || $('invoice-parts').value === 'disjoint_parts';
+    function updatePartsHelp() {
+        $('invoice-parts-help').textContent = $('invoice-parts').value === 'overlapping_views'
+            ? 'History cannot be saved from overlapping views. Import just one complete view. For a correction, use only the corrected file or its non-overlapping parts.'
+            : 'For a correction, upload only the corrected file or its non-overlapping parts.';
+    }
     function buttons() {
         document.querySelectorAll('button, select, input').forEach(el => { el.disabled = busy || el.hasAttribute('data-fixed-basis'); });
         $('read-files').disabled = busy || !selected.length;
@@ -118,7 +123,8 @@
         $('invoice-credit-field').hidden = a?.gcpCreditTreatment !== 'not_declared';
         $('invoice-credits').value = '';
         $('invoice-parts-field').hidden = !InvoiceHistory.requiresPartsConfirmation(report);
-        $('invoice-parts').checked = false;
+        $('invoice-parts').value = '';
+        updatePartsHelp();
         $('invoice-save-status').hidden = true;
         const month = a?.invoiceMonth;
         const treatment = InvoiceHistory.treatments[a?.gcpCreditTreatment];
@@ -256,7 +262,7 @@
     $('back-mappings').onclick = () => { resetError(); validation = null; showStep(2); buttons(); };
     $('acknowledge').onchange = buttons;
     $('invoice-series').oninput = buttons;
-    $('invoice-parts').onchange = buttons;
+    $('invoice-parts').onchange = () => { updatePartsHelp(); buttons(); };
     for (const id of ['invoice-earlier', 'invoice-later']) {
         $(id).onchange = () => {
             const selected = history.find(s => s.id === $(id).value);
@@ -267,15 +273,15 @@
     $('save-invoice-button').onclick = () => action('Saving the invoice summary in this browser…', async () => {
         if (!canAccept() || !invoiceEligible(validation.report) || !hasPartsConfirmation(validation.report)) return;
         const report = validation.report, series = $('invoice-series').value, credits = $('invoice-credits').value;
-        const confirmedParts = $('invoice-parts').checked;
-        const snapshot = InvoiceHistory.snapshotFor(report, series, credits, confirmedParts);
+        const partsRelationship = $('invoice-parts').value;
+        const snapshot = InvoiceHistory.snapshotFor(report, series, credits, partsRelationship);
         const accountMarker = validation.hasInvoiceAccount
             ? await ask('invoice-account-marker', {key: await ReportStore.invoiceAccountKey(), series: snapshot.series}) : undefined;
-        let result = await ReportStore.saveMonth(report, series, credits, undefined, confirmedParts, accountMarker);
+        let result = await ReportStore.saveMonth(report, series, credits, undefined, partsRelationship, accountMarker);
         if (result.outcome === 'confirm') {
             const older = result.summaries.find(s => InvoiceHistory.slot(s) === InvoiceHistory.slot(snapshot));
             if (confirm(`Replace ${invoiceMonthLabel(snapshot.month)} for ${snapshot.series}: ${formatInvoice(older.total, older.currency)} → ${formatInvoice(snapshot.total, snapshot.currency)}? Other months will not change.`)) {
-                result = await ReportStore.saveMonth(report, series, credits, older.id, confirmedParts, accountMarker);
+                result = await ReportStore.saveMonth(report, series, credits, older.id, partsRelationship, accountMarker);
             } else result.outcome = 'cancelled';
         }
         renderInvoiceHistory(result.summaries);

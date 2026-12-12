@@ -73,7 +73,14 @@
                     <label id="invoice-credit-field" class="field" for="invoice-credits" hidden>Does the mapped cost include credits?
                         <select id="invoice-credits"><option value="">Not sure</option><option value="net_with_credits">Yes, after credits</option><option value="before_credits">No, before credits</option></select>
                     </label>
-                    <label id="invoice-parts-field" class="acknowledge" hidden><input type="checkbox" id="invoice-parts">These files are non-overlapping parts of the same invoice delivery. For a correction, upload only the corrected file or parts, then confirm replacement.</label>
+                    <label id="invoice-parts-field" class="field" for="invoice-parts" hidden>How do these files relate?
+                        <select id="invoice-parts" aria-describedby="invoice-parts-help">
+                            <option value="">Not sure yet</option>
+                            <option value="disjoint_parts">Non-overlapping parts of one invoice delivery</option>
+                            <option value="overlapping_views">Complete, corrected, or overlapping views of the same invoice</option>
+                        </select>
+                        <small id="invoice-parts-help" class="muted" aria-live="polite">For a correction, upload only the corrected file or its non-overlapping parts.</small>
+                    </label>
                     <div class="field"><button id="save-invoice-button" type="button" class="secondary" disabled>Save invoice month</button></div>
                 </div>
                 <p id="invoice-save-status" role="status" class="small" hidden></p>

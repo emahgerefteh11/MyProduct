@@ -16,7 +16,7 @@
     const knownAccount = snapshot => typeof snapshot?.accountMarker === 'string' && /^[0-9a-f]{64}$/.test(snapshot.accountMarker);
     const differentAccounts = (a, b) => knownAccount(a) && knownAccount(b) && a.accountMarker !== b.accountMarker;
     const requiresPartsConfirmation = report => report?.analysis?.sources?.length > 1 || report?.analysis?.sourceCount > 1;
-    function snapshotFor(report, series, declaration, confirmedParts = false) {
+    function snapshotFor(report, series, declaration, partsRelationship) {
         const a = report?.analysis;
         if (report?.sampleData !== false || !/^[1-9]\d{3}(?:0[1-9]|1[0-2])$/.test(a?.invoiceMonth)) {
             throw new Error('Save history from one explicit Google Cloud invoice month at a time.');
@@ -27,8 +27,13 @@
         if (!/^[A-Z]{3}$/.test(a.currency) || a.sources?.some(source => source.assumedCurrencyRows)) {
             throw new Error('The billing currency must be present on every row to save a month.');
         }
-        if (requiresPartsConfirmation(report) && confirmedParts !== true) {
-            throw new Error('Confirm the files are non-overlapping parts of the same invoice delivery.');
+        if (requiresPartsConfirmation(report)) {
+            if (partsRelationship === 'overlapping_views') {
+                throw new Error('Import just one complete invoice view before saving this month. These files may count the same costs twice.');
+            }
+            if (partsRelationship !== 'disjoint_parts') {
+                throw new Error('Confirm the files are non-overlapping parts of the same invoice delivery.');
+            }
         }
         if (!declaredScope(series)) throw new Error('Name the billing account or export scope using 1 to 80 characters.');
         if (!['billed', 'effective'].includes(a.costBasis) || !/^-?\d{1,16}(?:\.\d{1,4})?$/.test(a.invoiceTotal)) {
@@ -128,8 +133,8 @@
         clear: () => access('readwrite', store => store.delete('current')),
         getHistory: async () => await access('readonly', store => store.get(HISTORY)) || [],
         invoiceAccountKey,
-        saveMonth: (report, series, declaration, confirmedId, confirmedParts, accountMarker) => {
-            const snapshot = snapshotFor(report, series, declaration, confirmedParts);
+        saveMonth: (report, series, declaration, confirmedId, partsRelationship, accountMarker) => {
+            const snapshot = snapshotFor(report, series, declaration, partsRelationship);
             if (accountMarker !== undefined) {
                 snapshot.accountMarker = accountMarker;
                 if (!knownAccount(snapshot)) throw new Error('The browser-local account check failed. Validate your files again.');

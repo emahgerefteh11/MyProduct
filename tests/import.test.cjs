@@ -354,14 +354,21 @@ test('GCP multipart invoice history requires explicit confirmation and keeps it 
     const history = require('../report_store.js');
     const make = (cost, name) => source(
         `invoice.month,Cost,currency,service.description,AtlasGcpCostBasis\n202610,${cost},USD,Compute Engine,net_with_credits`, name);
-    const parts = [make(70, 'part-a.csv'), make(30, 'part-b.csv')];
+    const parts = [make(100, 'part-a.csv'), make(5, 'part-b.csv')];
     const report = B.validate(parts, parts.map(f => B.detect(f.headers))).report;
-    assert.equal(report.TotalBilledCost, 100);
+    assert.equal(report.TotalBilledCost, 105);
     assert.throws(() => history.snapshotFor(report, 'Fixture'), /non-overlapping parts/);
     assert.throws(() => history.snapshotFor(report, 'Fixture', undefined, 'true'), /non-overlapping parts/);
-    const snapshot = history.snapshotFor(report, 'Fixture', undefined, true);
+    assert.throws(() => history.snapshotFor(report, 'Fixture', undefined, true), /non-overlapping parts/);
+    const alternate = source('invoice.month,Cost,currency,service.description,AtlasGcpCostBasis\n' +
+        '202610,105,USD,Cloud Storage,net_with_credits', 'alternate.csv');
+    const overlap = [make(105, 'complete.csv'), alternate];
+    const overlapReport = B.validate(overlap, overlap.map(f => B.detect(f.headers))).report;
+    assert.equal(overlapReport.TotalBilledCost, 210);
+    assert.throws(() => history.snapshotFor(overlapReport, 'Fixture', undefined, 'overlapping_views'), /just one complete/);
+    const snapshot = history.snapshotFor(report, 'Fixture', undefined, 'disjoint_parts');
     assert.deepEqual(snapshot, {series: 'Fixture', month: '202610', currency: 'USD', basis: 'billed',
-        credits: 'net_with_credits', total: '100'});
+        credits: 'net_with_credits', total: '105'});
 });
 
 test('FOCUS role mapping preserves legacy cloud exports and distinguishes host, seller and issuer', () => {
