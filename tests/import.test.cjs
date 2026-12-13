@@ -371,6 +371,35 @@ test('GCP multipart invoice history requires explicit confirmation and keeps it 
         credits: 'net_with_credits', total: '105'});
 });
 
+test('single Google Cloud CSV label fan-out can overstate components even when net matches', () => {
+    const header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis,label_key,label_value,cost_type';
+    const line = (cost, service, key, value, type) => ['202610', cost, 'USD', service, 'net_with_credits', key, value, type].join(',');
+    const charge = line(90, 'Compute Engine', 'product', 'Payments', 'regular');
+    const repeatedCharge = line(90, 'Compute Engine', 'environment', 'production', 'regular');
+    const adjustment = line(-90, 'Adjustment', 'product', 'Payments', 'adjustment');
+    const repeatedAdjustment = line(-90, 'Adjustment', 'environment', 'production', 'adjustment');
+    const tax = line(10, 'Tax', '', '', 'tax');
+    function reportOf(...lines) {
+        const result = check([header, ...lines].join('\n'));
+        assert.equal(result.ok, true);
+        assert.equal(result.report.analysis.reconciliation.difference, 0);
+        return result.report;
+    }
+    const services = report => Object.fromEntries(report.services.map(s => [s.ServiceCategory, s.BilledCost]));
+    assert.equal(reportOf(charge, tax).TotalBilledCost, 100);
+    assert.equal(reportOf(charge, repeatedCharge, tax).TotalBilledCost, 190);
+
+    const control = reportOf(charge, adjustment, tax);
+    const fanned = reportOf(charge, repeatedCharge, adjustment, repeatedAdjustment, tax);
+    assert.equal(control.TotalBilledCost, 10);
+    assert.equal(fanned.TotalBilledCost, 10);
+    assert.deepEqual(services(control), {'Compute/VM': 90, Adjustment: -90, Tax: 10});
+    assert.deepEqual(services(fanned), {'Compute/VM': 180, Adjustment: -180, Tax: 10});
+
+    // Two independently billed charges may have identical projected rows.
+    assert.equal(reportOf(charge, charge, tax).TotalBilledCost, 190);
+});
+
 test('FOCUS role mapping preserves legacy cloud exports and distinguishes host, seller and issuer', () => {
     for (const [label, provider] of [['Amazon Web Services', 'aws'], ['Microsoft', 'azure'], ['Google Cloud', 'gcp']]) {
         const legacy = check(`BilledCost,BillingCurrency,ProviderName,PublisherName,InvoiceIssuerName\n100,USD,${label},Publisher,${label}`);
