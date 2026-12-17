@@ -129,8 +129,37 @@
     }
     root.ReportStore = {
         get: () => access('readonly', store => store.get('current')),
-        save: report => access('readwrite', store => store.put(report, 'current')),
-        clear: () => access('readwrite', store => store.delete('current')),
+        getAccepted: () => access('readwrite', store => {
+            const current = store.get('current');
+            const token = store.get('current-acceptance');
+            let accepted = null;
+            token.onsuccess = () => {
+                if (!current.result) return;
+                const id = token.result ?? root.crypto.randomUUID();
+                if (token.result == null) store.put(id, 'current-acceptance');
+                accepted = {report: current.result, id};
+            };
+            return () => accepted;
+        }),
+        save: report => {
+            const id = root.crypto.randomUUID();
+            return access('readwrite', store => {
+                store.put(id, 'current-acceptance');
+                return store.put(report, 'current');
+            });
+        },
+        clear: id => access('readwrite', store => {
+            const current = store.get('current');
+            const token = store.get('current-acceptance');
+            let cleared = false;
+            token.onsuccess = () => {
+                if (!current.result || !id || token.result !== id) return;
+                store.delete('current');
+                store.delete('current-acceptance');
+                cleared = true;
+            };
+            return () => cleared;
+        }),
         getHistory: async () => await access('readonly', store => store.get(HISTORY)) || [],
         invoiceAccountKey,
         saveMonth: (report, series, declaration, confirmedId, partsRelationship, accountMarker) => {

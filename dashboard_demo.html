@@ -18512,6 +18512,7 @@
   "reportCount": 1
 };
     let reportData = null;
+    let reportAcceptanceId = null;
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
     let isDemoMode = false;
 
@@ -18537,7 +18538,7 @@
             const importRequested = (window.location?.search || '').includes('source=import');
             if (typeof ReportStore !== 'undefined') {
                 let imported;
-                try { imported = await ReportStore.get(); }
+                try { imported = await ReportStore.getAccepted(); }
                 catch (error) {
                     if (importRequested) throw error;
                     const notice = document.getElementById('import-status');
@@ -18545,7 +18546,8 @@
                     notice.textContent = 'Browser report storage is unavailable. Showing the site report; enable site storage to open a saved import.';
                 }
                 if (imported) {
-                    reportData = imported;
+                    reportData = imported.report;
+                    reportAcceptanceId = imported.id;
                     setMode('live'); populateFilters(); renderDashboard('all');
                     document.getElementById('download-imported-report').hidden = false;
                     document.getElementById('clear-imported-report').hidden = false;
@@ -19398,7 +19400,15 @@ resource virtualMachine 'Microsoft.Compute/virtualMachines@2022-03-01' = {
     };
     window.clearImportedReport = async () => {
         const button = document.getElementById('clear-imported-report'); button.disabled = true;
-        try { await ReportStore.clear(); window.location.href = 'import.html'; }
+        try {
+            if (await ReportStore.clear(reportAcceptanceId)) {
+                window.location.href = 'import.html';
+                return;
+            }
+            const notice = document.getElementById('import-status');
+            notice.hidden = false;
+            notice.textContent = 'This report changed or was cleared in another tab. Nothing was deleted. Reload to see the current report.';
+        }
         catch (error) { const notice = document.getElementById('import-status'); notice.hidden = false; notice.textContent = error.message; button.disabled = false; }
     };
 

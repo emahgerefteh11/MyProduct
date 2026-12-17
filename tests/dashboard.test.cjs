@@ -33,7 +33,7 @@ class Element {
     appendChild(child) { this.children.push(child); return child; }
 }
 
-async function dashboard({data = fixture, demo = false, available = true, stored = null} = {}) {
+async function dashboard({data = fixture, demo = false, available = true, stored = null, clear = async () => false} = {}) {
     const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element(match[1])]));
     const tables = new Map();
     const main = new Element('main');
@@ -54,7 +54,8 @@ async function dashboard({data = fixture, demo = false, available = true, stored
     const context = vm.createContext({
         document, console, Intl, Date, setTimeout,
         fetch: async () => ({ok: available, json: async () => structuredClone(data)}),
-        ReportStore: {get: async () => structuredClone(stored)},
+        ReportStore: {getAccepted: async () => stored && {report: structuredClone(stored), id: 'fixture-acceptance'}, clear},
+        location: {href: 'dashboard.html', search: ''},
     });
     context.window = context;
     vm.runInContext(fs.readFileSync(path.join(root, 'billing_format.js'), 'utf8'), context);
@@ -219,4 +220,20 @@ test('product sorting preserves the exact platform and product behind each detai
     assert.ok(rows.every((row, i) => !i || row.BilledCost >= rows[i-1].BilledCost));
     assert.match(page.tables.get('#table-products tbody').children[0].innerHTML, /data-product-index="0"/);
     assert.ok(rows[0].Platform);
+});
+
+test('clearing a stale dashboard passes its own acceptance and asks for reload', async () => {
+    const calls = [];
+    const page = await dashboard({stored: fixture, clear: async id => { calls.push(id); return false; }});
+    await page.context.clearImportedReport();
+    assert.deepEqual(calls, ['fixture-acceptance']);
+    assert.equal(page.context.location.href, 'dashboard.html');
+    assert.equal(page.elements.get('clear-imported-report').disabled, true);
+    assert.match(page.elements.get('import-status').textContent, /Nothing was deleted\. Reload/);
+});
+
+test('clearing the current dashboard returns to the importer', async () => {
+    const page = await dashboard({stored: fixture, clear: async id => id === 'fixture-acceptance'});
+    await page.context.clearImportedReport();
+    assert.equal(page.context.location.href, 'import.html');
 });

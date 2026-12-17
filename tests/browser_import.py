@@ -325,6 +325,85 @@ class BrowserImport(unittest.TestCase):
         self.page.goto(self.origin + '/preview/import.html')
         expect(self.page.locator('#invoice-history-status')).to_have_text('No invoice months saved in this browser yet.')
 
+    def test_dashboard_clear_cannot_delete_newer_report_and_history_is_independent(self):
+        october = ROOT / 'docs' / 'demo' / 'gcp-october-corrected.csv'
+        november = ROOT / 'docs' / 'demo' / 'gcp-november.csv'
+        current = self.context.new_page()
+        current.on('pageerror', lambda error: self.js_errors.append(str(error)))
+
+        def open_report(page, fixture, total, *, save=False):
+            page.goto(self.origin + '/import.html')
+            page.locator('#billing-files').set_input_files(str(fixture))
+            page.locator('#read-files').click()
+            expect(page.locator('#step-2')).to_be_visible()
+            page.locator('#validate').click()
+            expect(page.locator('#step-3')).to_be_visible()
+            page.locator('#acknowledge').check()
+            if save:
+                page.locator('#invoice-series').fill('Clear isolation')
+                page.locator('#save-invoice-button').click()
+                expect(page.locator('#invoice-save-status')).to_contain_text('Invoice month saved')
+            page.locator('#open-report').click()
+            page.wait_for_url('**/dashboard.html?source=import')
+            expect(page.locator('#kpi-total')).to_have_text(total)
+
+        def click_clear(page):
+            page.locator('.report-actions summary').click()
+            page.locator('#clear-imported-report').click()
+
+        def stale_clear(page):
+            click_clear(page)
+            expect(page.locator('#import-status')).to_contain_text('Nothing was deleted.')
+            expect(page.locator('#clear-imported-report')).to_be_disabled()
+
+        open_report(self.page, october, '$105.00', save=True)
+        legacy_report = self.page.evaluate('ReportStore.get()')
+        self.page.evaluate("""() => new Promise((resolve, reject) => {
+            const request = indexedDB.open('cloud-cost-atlas', 1);
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const db = request.result;
+                const transaction = db.transaction('reports', 'readwrite');
+                transaction.oncomplete = () => { db.close(); resolve(); };
+                transaction.onabort = () => { db.close(); reject(transaction.error); };
+                transaction.objectStore('reports').delete('current-acceptance');
+            };
+        })""")
+        self.page.reload()
+        expect(self.page.locator('#kpi-total')).to_have_text('$105.00')
+        self.assertEqual(self.page.evaluate('ReportStore.get()'), legacy_report)
+        open_report(current, november, '$130.00', save=True)
+
+        stale_clear(self.page)
+        current.reload()
+        expect(current.locator('#kpi-total')).to_have_text('$130.00')
+
+        open_report(self.page, october, '$105.00')
+        open_report(current, october, '$105.00')
+        stale_clear(self.page)  # Identical contents do not make a newer acceptance the same record.
+        current.reload()
+        expect(current.locator('#kpi-total')).to_have_text('$105.00')
+
+        click_clear(current)
+        current.wait_for_url('**/import.html')
+        current.reload()
+        expect(current.locator('#invoice-rows tr')).to_have_count(2)
+        expect(current.locator('#invoice-rows')).to_contain_text('$105.00')
+        expect(current.locator('#invoice-rows')).to_contain_text('$130.00')
+        self.assertIsNone(current.evaluate('ReportStore.get()'))
+
+        open_report(current, november, '$130.00')
+        self.page.goto(self.origin + '/import.html')
+        self.page.once('dialog', lambda dialog: dialog.accept())
+        self.page.get_by_role('button', name='Remove 2026-10 for Clear isolation').click()
+        expect(self.page.locator('#invoice-rows tr')).to_have_count(1)
+        self.page.reload()
+        expect(self.page.locator('#invoice-rows tr')).to_have_count(1)
+        expect(self.page.locator('#invoice-rows')).to_contain_text('$130.00')
+        expect(self.page.locator('#invoice-rows')).not_to_contain_text('$105.00')
+        current.reload()
+        expect(current.locator('#kpi-total')).to_have_text('$130.00')
+
     def test_gcp_history_blocks_known_cross_account_comparison_and_replacement(self):
         account_a, account_b = '012345-6789AB-CDEF01', '987654-3210FE-DCBA98'
 

@@ -29,6 +29,9 @@ The longer-term phases below remain directional. Partial FOCUS input handling an
 
 - **Combined offline rehearsal:** the GCP connector now exercises job recovery, bounded streamed REST pages, typed projection, and browser upload parity in one fixture. A terminal failure, changed query receipt, or failed result page preserves $100; a complete correction publishes $105. This has no cloud transport. Next: verify an existing export's scope and coverage with authorized read access before the separately gated dry run and billed pilot.
 
+- **Local report safety:** Clear only removes the saved report version displayed in that tab. A newer acceptance, even of identical data, is preserved, as is separate invoice-month history. The two-tab Chromium regression covers existing browser records, both replacement cases and history isolation. After a host receives the fix, reload or reopen Atlas tabs from the older version before using Clear; there is no need to erase site data.
+- **Next offline demo improvement:** clarify the difference between opening a browser-local report and saving an invoice month, then offer a synthetic CSV download beside the upload entry point. The live pilot gates above remain unchanged.
+
 ### AWS MVP delivery checkpoint
 
 [Operator preflight and live release checks](docs/aws-pilot.md)
