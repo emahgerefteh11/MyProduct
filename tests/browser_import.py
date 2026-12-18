@@ -60,6 +60,31 @@ class BrowserImport(unittest.TestCase):
         self.context.close()
         self.assertEqual(self.js_errors, [], 'Browser JavaScript errors')
 
+    def test_importer_storage_copy_and_synthetic_download(self):
+        fixture = (ROOT / 'docs/demo/gcp-october.csv').read_bytes()
+        rows = list(csv.DictReader(io.StringIO(fixture.decode('utf-8'))))
+        self.assertEqual(sum(int(row['Cost']) for row in rows), 100)
+        for path, report_name in (
+            ('/import.html', 'current report'), ('/preview/import.html', 'current preview report'),
+        ):
+            with self.subTest(path=path):
+                self.page.goto(self.origin + path)
+                copy = self.page.locator('.privacy').filter(has_text='Your billing data stays here.')
+                expect(copy).to_contain_text('CSV files are processed on this device and are not saved')
+                expect(copy).to_contain_text(f'Open dashboard replaces only the {report_name} in this browser')
+                expect(copy).to_contain_text('Save invoice month separately stores a Google Cloud summary')
+                with self.page.expect_download() as download:
+                    self.page.get_by_role('link', name='Download a synthetic Google Cloud billing CSV ($100)').click()
+                self.assertEqual(download.value.suggested_filename, 'gcp-october.csv')
+                self.assertEqual(download.value.path().read_bytes(), fixture)
+                expect(self.page.locator('#step-2')).to_be_hidden()
+                self.choose([{'name': download.value.suggested_filename, 'mimeType': 'text/csv', 'buffer': download.value.path().read_bytes()}])
+                expect(self.page.locator('#format-0')).to_have_value('gcp')
+                self.validate()
+                expect(self.page.locator('#preview-metrics')).to_contain_text('$100.00')
+                self.accept()
+                expect(self.page.locator('#kpi-total')).to_have_text('$100.00')
+
     def choose(self, files):
         self.page.locator('#billing-files').set_input_files(files)
         self.page.locator('#read-files').click()

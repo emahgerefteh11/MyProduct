@@ -37,7 +37,8 @@
             <p id="file-help" class="muted small">Unzip exports first. For larger files, use the <a href="https://github.com/emahgerefteh11/MyProduct#quick-start--cli-usage">command-line analyzer</a>.</p>
             <ul id="selected-files" class="file-list" aria-label="Selected files"></ul>
             <details class="advanced-options"><summary>Advanced file options</summary><label class="field compact" for="delimiter">Column separator<select id="delimiter"><option value="auto">Detect automatically</option><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option><option value="tab">Tab</option></select></label><p class="muted small">Separators are detected for each file. Choose an override if the columns look incorrect.</p></details>
-            <div class="privacy"><strong>Your billing data stays here.</strong> Processed on your device. Preview reports are saved separately from your current dashboard. You can download or clear them at any time.</div>
+            <p class="muted small"><a id="download-sample-csv" href="../docs/demo/gcp-october.csv" download>Download a synthetic Google Cloud billing CSV ($100)</a></p>
+            <div class="privacy"><strong>Your billing data stays here.</strong> Your CSV files are processed on this device and are not saved. Open dashboard replaces only the current preview report in this browser. Save invoice month separately stores a Google Cloud summary in this browser for comparisons.</div>
             <div class="actions"><a href="dashboard_demo.html">Explore sample data</a><button id="read-files" class="primary" disabled>Review mappings <span aria-hidden="true">→</span></button></div>
         </section>
         <section id="step-2" class="panel" aria-labelledby="mapping-title" hidden>

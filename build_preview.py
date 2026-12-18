@@ -85,7 +85,8 @@ upload = upload.replace('AWS CUR, Azure Cost Management, Google Cloud, FOCUS, or
 upload = upload.replace('<option value=",">Comma (,)</option>', '<option value="auto">Detect automatically</option><option value=",">Comma (,)</option>')
 upload = replace_once(upload, '<label class="field compact" for="delimiter">Column separator', '<details class="advanced-options"><summary>Advanced file options</summary><label class="field compact" for="delimiter">Column separator')
 upload = replace_once(upload, '<option value="tab">Tab</option></select></label>', '<option value="tab">Tab</option></select></label><p class="muted small">Separators are detected for each file. Choose an override if the columns look incorrect.</p></details>')
-upload = upload.replace('Files are processed on this device. An accepted report is saved only in this browser when you open the dashboard. You can download it or clear it later.', 'Processed on your device. Preview reports are saved separately from your current dashboard. You can download or clear them at any time.')
+upload = replace_once(upload, 'href="docs/demo/gcp-october.csv"', 'href="../docs/demo/gcp-october.csv"')
+upload = replace_once(upload, 'the current report in this browser', 'the current preview report in this browser')
 upload = upload.replace('Review your column mappings', 'Check the columns we found')
 (OUT / 'import.html').write_text(upload)
 
