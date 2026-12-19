@@ -17,11 +17,17 @@ The longer-term phases below remain directional. Partial FOCUS input handling an
 
 ## Billing reports and direct cloud connections
 
+### Resources table checkpoint (December 19)
+
+- Browser-imported Resources explains grouping by mapped value and recommends full IDs. When the displayed net is zero, spend shares are unavailable rather than misleading; signed row costs, report JSON and reconciliation are unchanged.
+- Verify with `python tests/browser_import.py BrowserImport.test_resources_explains_grouping_and_hides_share_when_displayed_net_is_zero`. The synthetic regression covers net $0.004, exact zero and a $50 balance with signed percentages.
+- Next: review the demo report-JSON size limit and routine CI action maintenance separately; the AWS live pilot remains paused.
+
 ### Credential-free demo checkpoint (December 18)
 
 - [Stale-tab Clear fix](https://github.com/emahgerefteh11/MyProduct/commit/b9ec17c5187258729314b29c579680e72b03fc7b) is on GitHub Pages and [passed CI](https://github.com/emahgerefteh11/MyProduct/actions/runs/50109931915). Reload existing Atlas tabs to pick up the fix; do not clear browser data.
 - The Pages importer and isolated preview can now download the same synthetic Google Cloud CSV. The Chromium regression downloads, uploads, validates and opens the dashboard at $100 on both paths, without cloud credentials. The importer distinguishes the current browser report from separately saved invoice months. Vercel is versioned separately.
-- Next demo task: clarify how the Resources table combines identical mapped values and suppress misleading percentages when the displayed total is zero. No live billing access or deployment is needed. The approved AWS pilot and release gates remain open.
+- The AWS live pilot and release gates remain open. No live billing access or Vercel deployment was needed for this demo checkpoint.
 
 ### Active track: GCP billing parity and period comparison
 

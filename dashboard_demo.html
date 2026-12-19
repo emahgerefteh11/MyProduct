@@ -18607,7 +18607,7 @@
             ? 'Hardware sizing and run-hours are not analyzed by browser import. Use the command-line analyzer for supported SKU details.'
             : 'Aggregated instance run-hours and sizing across AWS, Azure, and GCP';
         document.getElementById('resource-title').textContent = browserImport ? 'Reported Resource Identifiers' : 'Discovered Resource Types';
-        document.getElementById('resource-description').textContent = browserImport ? 'Resource IDs or names as supplied in the mapped column; no naming-pattern inference.' : 'Resource tokens parsed from naming patterns and infrastructure IDs';
+        document.getElementById('resource-description').textContent = browserImport ? 'Rows with the same mapped resource value may be combined. Map a full resource ID rather than a short name to distinguish resources. No naming patterns are inferred.' : 'Resource tokens parsed from naming patterns and infrastructure IDs';
         document.getElementById('resource-column').textContent = browserImport ? 'Resource ID / Name' : 'Parsed Resource Type / Token';
         document.getElementById('evidence-notice').textContent = isDemoMode
             ? 'DEMO: savings, month-over-month changes, and commitment coverage below are simulated examples. Unspecified demo currency is illustrated in USD.'
@@ -19046,13 +19046,16 @@
 
         const tbody = document.querySelector('#table-naming-resources tbody');
         tbody.innerHTML = '';
+        const total = reportData.TotalBilledCost;
+        // The Resources table covers the whole report, not the current platform filter.
+        const hasResourceShare = Number.isFinite(total) && fmtCurrency(Math.abs(total)) !== fmtCurrency(0);
         (reportData.resourceNames || []).slice(0, 15).forEach(rn => {
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td><span style="font-family:monospace;font-weight:600">${escapeHtml(rn.ResourceName)}</span></td>
                 <td>${(rn.rows || 0).toLocaleString()}</td>
                 <td>${fmtCurrency(rn.BilledCost)}</td>
-                <td>${fmtPct(rn.pctOfTotal || 0)}</td>
+                <td>${hasResourceShare ? fmtPct(rn.pctOfTotal || 0) : 'N/A'}</td>
             `;
             tbody.appendChild(tr);
         });

@@ -102,6 +102,43 @@ class BrowserImport(unittest.TestCase):
         self.page.wait_for_url('**/dashboard.html?source=import')
         expect(self.page.locator('#mode-badge-header')).to_contain_text('REPORT DATA')
 
+    def test_resources_explains_grouping_and_hides_share_when_displayed_net_is_zero(self):
+        for credit, total_display, shares in (
+            ('-99.996', '$0.00', ['N/A', 'N/A']),
+            ('-100', '$0.00', ['N/A', 'N/A']),
+            ('-50', '$50.00', ['200.0%', '-100.0%']),
+        ):
+            with self.subTest(credit=credit):
+                self.page.goto(self.origin + '/import.html')
+                aws = ('lineItem/UnblendedCost,lineItem/ResourceId,lineItem/UsageAccountId,product/regionCode,lineItem/ProductCode,lineItem/CurrencyCode\n'
+                       '60,shared-name,123456789012,us-east-1,AmazonEC2,USD\n'
+                       '40,shared-name,987654321098,us-west-2,AmazonEC2,USD\n'
+                       f'{credit},other-resource,123456789012,us-east-1,AmazonEC2,USD\n')
+                self.choose([{'name': 'resources.csv', 'mimeType': 'text/csv', 'buffer': aws.encode()}])
+                self.validate()
+                self.accept()
+                expect(self.page.locator('#kpi-total')).to_have_text(total_display)
+                self.page.locator('a[data-view="naming"]').click()
+                copy = self.page.locator('#resource-description')
+                expect(copy).to_contain_text('same mapped resource value may be combined')
+                expect(copy).to_contain_text('Map a full resource ID')
+                rows = self.page.locator('#table-naming-resources tbody tr')
+                expect(rows).to_have_count(2)
+                expect(rows.nth(0).locator('td')).to_have_text(['shared-name', '2', '$100.00', shares[0]])
+                expect(rows.nth(1).locator('td')).to_have_text(['other-resource', '1', '-$50.00' if credit == '-50' else '-$100.00', shares[1]])
+                self.page.locator('a[data-view="overview"]').click()
+                self.page.locator('.report-actions summary').click()
+                with self.page.expect_download() as download:
+                    self.page.locator('#download-imported-report').click()
+                report = json.loads(download.value.path().read_bytes())
+                reported = {row['ResourceName']: row['BilledCost'] for row in report['resourceNames']}
+                # Keep rounded report amounts and exact reconciliation data unchanged.
+                self.assertEqual(reported, {'shared-name': 100, 'other-resource': round(float(credit), 2)})
+                reconciliation = report['analysis']['reconciliation']
+                self.assertAlmostEqual(reconciliation['sourceTotal'], 100 + float(credit), places=8)
+                self.assertEqual(report['TotalBilledCost'], round(100 + float(credit), 2))
+                self.assertEqual(reconciliation['exactDifference'], '-0.004' if credit == '-99.996' else '0')
+
     def open_adoption_fixture(self):
         aws = 'lineItem/UnblendedCost,lineItem/ResourceId,lineItem/UsageAccountId,product/regionCode,lineItem/ProductCode,lineItem/CurrencyCode\n10,i-0123456789abcdef0,123456789012,us-east-1,AmazonEC2,USD\n4,vol-0123456789abcdef0,123456789012,us-east-1,AmazonEC2,USD\n2,web-prod,123456789012,us-east-1,AmazonEC2,USD\n-1,,123456789012,us-east-1,AmazonEC2,USD\n'
         gcp = 'cost,service.description,resource.global_name,currency\n3,Compute Engine,//compute.googleapis.com/projects/atlas-prod/zones/us-central1-a/instances/web-prod,USD\n'
