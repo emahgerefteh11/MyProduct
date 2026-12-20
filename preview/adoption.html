@@ -17,7 +17,8 @@
         <section class="panel" aria-labelledby="report-title">
             <div class="section-heading"><h2 id="report-title">Start from a billing report</h2><a href="import.html">Import billing CSVs →</a></div>
             <p id="report-summary" class="muted">Loading your saved report…</p>
-            <label class="field compact" for="report-file">Or open a report JSON downloaded from Atlas<input id="report-file" type="file" accept=".json,application/json"></label>
+            <label class="field compact" for="report-file">Or open a compatible Atlas report JSON (up to 10 MiB)<input id="report-file" type="file" accept=".json,application/json"></label>
+            <p class="muted small" id="report-json-note">If your current report is saved in this workspace and browser, the adoption tool opens it directly without a JSON upload. To rebuild the dashboard, import the original CSV files again.</p>
             <div id="workspace" hidden>
                 <div id="metrics" class="metrics"></div>
                 <p id="coverage-note" class="muted small"></p>

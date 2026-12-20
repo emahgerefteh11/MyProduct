@@ -17,6 +17,12 @@ The longer-term phases below remain directional. Partial FOCUS input handling an
 
 ## Billing reports and direct cloud connections
 
+### Report recovery guidance checkpoint (December 20)
+
+- The dashboard importer rebuilds from billing CSVs. Downloaded report JSON is a local record and optional adoption input (up to 10 MiB); it does not back up invoice-month history. A current report saved in the same browser and workspace can open in adoption directly.
+- Verify with `python tests/browser_import.py BrowserImport.test_report_json_is_optional_for_adoption_and_csv_rebuilds_dashboard`: same-browser adoption, picker boundary, and rebuilding from the source CSV in a fresh browser context. Existing schemas and limits are unchanged.
+- Next: review CI action wrapper maintenance separately, without changing test runtimes. The live AWS pilot remains paused; this is not a Vercel release.
+
 ### Resources table checkpoint (December 19)
 
 - Browser-imported Resources explains grouping by mapped value and recommends full IDs. When the displayed net is zero, spend shares are unavailable rather than misleading; signed row costs, report JSON and reconciliation are unchanged.

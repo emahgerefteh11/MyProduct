@@ -37,7 +37,7 @@
         <div class="top-actions"><span id="mode-badge-header"></span><a class="button primary" href="import.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6"/></svg>Import billing</a></div>
     </div>
     <header class="page-heading"><div><h1 id="page-title" tabindex="-1">Spend overview</h1><p id="page-description" class="page-description">Understand where your cloud spend goes, and what comes next.</p></div>
-        <div class="page-actions"><details class="report-actions"><summary class="button">Report actions <span aria-hidden="true">⌄</span></summary><div class="actions-menu"><button id="download-imported-report" onclick="downloadImportedReport()" hidden>Download report JSON</button><a href="import.html">Import a new report</a><button type="button" data-open-cloud>Cloud connection options</button><button id="clear-imported-report" onclick="clearImportedReport()" hidden>Clear imported report</button></div></details></div>
+        <div class="page-actions"><details class="report-actions"><summary class="button">Report actions <span aria-hidden="true">⌄</span></summary><div class="actions-menu"><button id="download-imported-report" onclick="downloadImportedReport()" hidden>Download report JSON</button><p class="muted small" id="report-json-note" hidden>Keep this JSON for your records or open it in the adoption tool if it is compatible and at most 10 MiB. To rebuild the dashboard, import the original CSV files again.</p><a href="import.html">Import a new report</a><button type="button" data-open-cloud>Cloud connection options</button><button id="clear-imported-report" onclick="clearImportedReport()" hidden>Clear imported report</button></div></details></div>
     </header>
     <div id="loading-state" class="loading-panel" role="status"><p>Preparing your workspace…</p><div class="skeleton-grid" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></div>
     <div id="report-content" hidden>
@@ -120,6 +120,7 @@
                     reportAcceptanceId = imported.id;
                     setMode('live'); populateFilters(); renderDashboard('all');
                     document.getElementById('download-imported-report').hidden = false;
+                    document.getElementById('report-json-note').hidden = false;
                     document.getElementById('clear-imported-report').hidden = false;
                     const notice = document.getElementById('import-status');
                     notice.hidden = false;

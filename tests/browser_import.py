@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import subprocess
+import tempfile
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -148,6 +149,57 @@ class BrowserImport(unittest.TestCase):
         self.page.locator('.page-actions').get_by_role('link', name='Adopt into IaC').click()
         expect(self.page.locator('#workspace')).to_be_visible()
         expect(self.page.locator('#metrics')).to_contain_text('4 resources')
+
+    def test_report_json_is_optional_for_adoption_and_csv_rebuilds_dashboard(self):
+        aws = (b'lineItem/UnblendedCost,lineItem/ResourceId,lineItem/UsageAccountId,product/regionCode,lineItem/ProductCode,lineItem/CurrencyCode\n'
+               b'10,i-0123456789abcdef0,123456789012,us-east-1,AmazonEC2,USD\n')
+        files = [{'name': 'billing.csv', 'mimeType': 'text/csv', 'buffer': aws}]
+        self.choose(files)
+        self.validate()
+        expect(self.page.locator('#report-json-note')).to_contain_text('import the original CSV files again')
+        self.accept()
+        self.page.locator('.report-actions summary').click()
+        expect(self.page.locator('#report-json-note')).to_contain_text('at most 10 MiB')
+        with self.page.expect_download() as download:
+            self.page.locator('#download-imported-report').click()
+        raw = download.value.path().read_bytes()
+
+        # The same-origin current report opens without using the file picker.
+        self.page.locator('.page-actions').get_by_role('link', name='Adopt into IaC').click()
+        expect(self.page.locator('#metrics')).to_contain_text('1 resources')
+        expect(self.page.locator('#report-json-note')).to_contain_text('without a JSON upload')
+
+        # A fresh browser context can use compatible JSON only within the picker limit.
+        with tempfile.TemporaryDirectory() as folder, self.browser.new_context() as fresh:
+            fresh.route('**/*', lambda route: route.continue_() if urlparse(route.request.url).netloc == urlparse(self.origin).netloc else route.abort())
+            page = fresh.new_page()
+            page.goto(self.origin + '/adoption.html')
+            expect(page.locator('#report-summary')).to_contain_text('Import your billing CSVs')
+            expect(page.locator('#workspace')).to_be_hidden()
+            cap = 10 * 1024 * 1024
+            target = Path(folder) / 'report.json'
+            target.write_bytes(raw.ljust(cap + 1, b' '))
+            page.locator('#report-file').set_input_files(target)
+            expect(page.locator('#error')).to_contain_text('at most 10 MiB')
+            expect(page.locator('#workspace')).to_be_hidden()
+            target.write_bytes(raw.ljust(cap, b' '))
+            page.locator('#report-file').set_input_files(target)
+            expect(page.locator('#metrics')).to_contain_text('1 resources')
+            expect(page.locator('#error')).to_be_hidden()
+
+        # Recovery starts without either the original local report or uploaded JSON.
+        with self.browser.new_context(locale='en-US') as recovery:
+            recovery.route('**/*', lambda route: route.continue_() if urlparse(route.request.url).netloc == urlparse(self.origin).netloc else route.abort())
+            original_page = self.page
+            self.page = recovery.new_page()
+            try:
+                self.page.goto(self.origin + '/import.html')
+                self.choose(files)
+                self.validate()
+                self.accept()
+                expect(self.page.locator('#kpi-total')).to_have_text('$10.00')
+            finally:
+                self.page = original_page
 
     def test_adoption_package_download_and_discovery_progress(self):
         self.open_adoption_fixture()
