@@ -212,6 +212,84 @@ test('a kept CUR assembly cannot be rolled back or published after its pointer a
     assert.deepEqual(connector.get(scope), accepted);
 });
 
+test('a late CUR allocation tag moves ownership without changing spend or allowing rollback', async t => {
+    const headerName = 'resourceTags/user:Product';
+    const [header, storage, credit, compute] = raw.toString().trimEnd().split('\n');
+    assert.match(compute, /,30,USD,AmazonEC2,Usage,$/);
+    const dir = 'billing/synthetic-cur/20260101-20260201';
+    const manifestKey = dir + '/synthetic-cur-Manifest.json';
+    const kept = assemblyId => ({...manifest, assemblyId,
+        reportKeys: [dir + '/' + assemblyId + '/synthetic-cur-00001.csv.gz']});
+    const earlier = kept('20260128T010000Z');
+    const later = kept('20260129T010000Z');
+
+    for (const productColumn of [headerName, 'resourceTags/user:Owner']) {
+        await t.test(productColumn, async () => {
+            const csv = row => Buffer.from([header.replace(headerName, productColumn), storage, credit, row, ''].join('\n'));
+            const initialBytes = csv(compute);
+            const revisedBytes = csv(compute + 'Data Platform');
+            const objects = new Map([[earlier.reportKeys[0], gzipSync(initialBytes)], [later.reportKeys[0], gzipSync(revisedBytes)]]);
+            const explicitMapping = productColumn !== headerName;
+            let pointer = earlier;
+            let time = new Date('2026-01-28T01:05:00Z');
+            const connector = createLocalCurConnector({
+                ...(explicitMapping ? {readSourceMapping: async request => {
+                    assert.deepEqual(request, {tenant, source});
+                    return {version: 1, productColumn};
+                }} : {}),
+                readStreamObject: async ({tenant: tenantId, source: sourceId, key}) => {
+                    assert.equal(tenantId, tenant);
+                    assert.equal(sourceId, source);
+                    const bytes = key === manifestKey ? Buffer.from(JSON.stringify(pointer)) : objects.get(key);
+                    assert.ok(bytes, `unexpected fixture object: ${key}`);
+                    return {Body: Readable.from([bytes])};
+                },
+                now: () => time,
+            });
+            const refresh = () => connector.refreshLatestAsync({tenant, source, manifestKey});
+            async function parity(snapshot, bytes, newlyAllocated) {
+                const manual = await upload(bytes, null, explicitMapping ? productColumn : null);
+                for (const report of [snapshot.report, manual]) {
+                    assert.equal(report.TotalBilledCost, 100);
+                    assert.equal(report.analysis.reconciliation.sourceTotal, 100);
+                    assert.equal(report.analysis.reconciliation.difference, 0);
+                    assert.equal(report.analysis.currency, 'USD');
+                    assert.equal(report.analysis.costBasis, 'billed');
+                    assert.equal(report.analysis.billingPeriod.start, period.start);
+                    assert.equal(report.analysis.billingPeriod.end, period.end);
+                    assert.equal(report.analysis.sources[0].columnMapping.product, productColumn);
+                    assert.equal(report.products.find(p => p.Product === 'Payments')?.BilledCost, 70);
+                    assert.equal(report.products.find(p => p.Product === 'Data Platform')?.BilledCost ?? 0, newlyAllocated);
+                    assert.equal(report.allocation.unallocatedProductCost, 30 - newlyAllocated);
+                    assert.equal(report.services.find(s => s.ServiceCategory === 'Compute/VM')?.BilledCost, 30);
+                }
+                assert.deepEqual(snapshot.report.products, structuredClone(manual.products));
+                assert.deepEqual(snapshot.report.services, structuredClone(manual.services));
+                assert.equal(snapshot.report.analysis.sources[0].sha256, manual.analysis.sources[0].sha256);
+            }
+            const initial = await refresh();
+            assert.equal(initial.assemblyId, earlier.assemblyId);
+            await parity(initial, initialBytes, 0);
+
+            pointer = later;
+            time = new Date('2026-01-29T01:05:00Z');
+            const revised = await refresh();
+            assert.equal(revised.assemblyId, later.assemblyId);
+            assert.equal(revised.acceptedAt, time.toISOString());
+            assert.notEqual(revised.revision, initial.revision);
+            if (explicitMapping) assert.equal(revised.mappingVersion, initial.mappingVersion, 'the policy did not change');
+            await parity(revised, revisedBytes, 30);
+            assert.equal(initial.report.allocation.unallocatedProductCost, 30);
+
+            time = new Date('2026-01-29T02:05:00Z');
+            assert.deepEqual(await refresh(), revised);
+            pointer = earlier;
+            assert.deepEqual(await refresh(), revised);
+            assert.deepEqual(connector.get(scope), revised);
+        });
+    }
+});
+
 test('multipart pilot parity stays anchored to the accepted bytes after a new AWS delivery', async () => {
     const dir = 'billing/synthetic-cur/20260101-20260201';
     const manifestKey = dir + '/synthetic-cur-Manifest.json';

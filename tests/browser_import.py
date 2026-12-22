@@ -276,6 +276,31 @@ class BrowserImport(unittest.TestCase):
         self.assertEqual(report['allocation']['unallocatedProductCost'], 30)
         self.assertEqual(next(p for p in report['products'] if p['Product'] == 'Payments')['BilledCost'], 70)
 
+    def test_late_cur_tag_reallocates_spend_without_changing_dashboard_total(self):
+        fixture = (ROOT / 'tests' / 'fixtures' / 'cur' / 'synthetic.csv').read_bytes()
+        row = b',30,USD,AmazonEC2,Usage,\n'
+        self.assertEqual(fixture.count(row), 1)
+        revised = fixture.replace(row, b',30,USD,AmazonEC2,Usage,Data Platform\n')
+
+        for prefix in ('', '/preview'):
+            with self.subTest(prefix=prefix):
+                for csv_bytes, unallocated, assigned in [(fixture, 30, 0), (revised, 0, 30)]:
+                    self.page.goto(self.origin + prefix + '/import.html')
+                    self.choose([{'name': 'synthetic.csv', 'mimeType': 'text/csv', 'buffer': csv_bytes}])
+                    expect(self.page.locator('#format-0')).to_have_value('aws')
+                    self.validate()
+                    expect(self.page.locator('#preview-metrics')).to_contain_text('$100.00')
+                    self.accept()
+                    expect(self.page.locator('#kpi-total')).to_have_text('$100.00')
+                    self.page.locator('.report-actions summary').click()
+                    with self.page.expect_download() as download:
+                        self.page.locator('#download-imported-report').click()
+                    report = json.loads(Path(download.value.path()).read_text())
+                    self.assertEqual(report['allocation']['unallocatedProductCost'], unallocated)
+                    product_costs = {row['Product']: row['BilledCost'] for row in report['products']}
+                    self.assertEqual(product_costs.get('Data Platform', 0), assigned)
+                    self.assertEqual(product_costs['Payments'], 70)
+
     def test_gcp_upload_keeps_invoice_month_separate_from_usage_dates(self):
         self.choose([{'name': 'gcp-october.csv', 'mimeType': 'text/csv', 'buffer':
                       b'invoice.month,Cost,currency,service.description,usage_start_time,usage_end_time\n'
