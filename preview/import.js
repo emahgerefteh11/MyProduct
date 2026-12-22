@@ -10,7 +10,7 @@
         new Intl.NumberFormat(undefined, {style: 'currency', currency, signDisplay}).format(total);
     function invoiceEligible(report) {
         const a = report?.analysis;
-        return Boolean(a?.invoiceMonth && a.currency && a.gcpMixedBillingAccounts !== true && !a.sources.some(s => s.assumedCurrencyRows));
+        return Boolean(a?.invoiceMonth && a.gcpMixedBillingAccounts !== true && InvoiceHistory.invoiceCurrencyBlock(a) === null);
     }
     function node(tag, text, className) { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; }
     function showError(message) { $('error').textContent = message; $('error').hidden = false; $('error').focus(); }
@@ -132,7 +132,8 @@
         const treatment = InvoiceHistory.treatments[a?.gcpCreditTreatment];
         $('invoice-save-help').textContent = !month ? 'This upload is not one verified invoice month. Separate exports by the invoice.month field before saving.'
             : a.gcpMixedBillingAccounts === true ? 'Separate Google Cloud billing accounts before saving an invoice month.'
-            : !invoiceEligible(report) ? 'History needs an explicit billing currency on every row.'
+            : InvoiceHistory.invoiceCurrencyBlock(a) === 'missing' ? 'History needs an explicit billing currency on every row.'
+            : InvoiceHistory.invoiceCurrencyBlock(a) === 'unsupported' ? `History cannot save ${a.currency}. Check the currency in the source CSV. You can still open or download this report; Atlas does not convert the currency.`
             : `Invoice ${invoiceMonthLabel(month)}${treatment ? ' · ' + treatment : ''}. Use a unique label per account and document scope, not the account ID.`
                 + (validation?.hasInvoiceAccount ? ' Atlas can check the account ID against other saved months in this browser.' : ' No complete account ID is available. History relies on the scope you declare.')
                 + (a.gcpCreditTreatment === 'unverified' ? ' Credit treatment is unverified, so no change will be calculated.' : '');
@@ -153,6 +154,7 @@
             order: 'The earlier invoice comes after the later invoice. Swap the two selections.',
             scope: 'The billing scopes have different labels. Choose two months saved under the same account and document scope.',
             account: 'These CSVs identify different billing accounts. No change was calculated.',
+            'unsupported-currency': 'At least one saved month uses a currency that Atlas cannot compare. The saved data is unchanged. Choose different months or verify the currency in the source files.',
             currency: 'The currencies differ. Choose two months with the same currency; Atlas does not convert them.',
             basis: 'One month uses billed costs and the other uses effective costs. Choose two with the same cost basis.',
             'unknown-credits': 'The credit treatment is unknown for at least one month. Reimport that month and confirm its treatment only if you know it.',

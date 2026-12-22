@@ -304,6 +304,113 @@ class BrowserImport(unittest.TestCase):
         expect(self.page.locator('#open-report')).to_be_enabled()
         expect(self.page.locator('#save-invoice-button')).to_be_disabled()
 
+    def test_invoice_history_refuses_unknown_currency_but_preserves_legacy_rows_and_reports(self):
+        header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis'
+        invalid = ('ZZZ', 'XXX', 'XTS')
+        legacy = [
+            {'id': f'{code}-{month}', 'series': f'Legacy {code}', 'month': month, 'currency': code,
+             'basis': 'billed', 'credits': 'net_with_credits', 'total': amount}
+            for code in invalid
+            for month, amount in [('202610', '100.1234'), ('202611', '105.2234')]
+        ]
+        for prefix, db_name in (('', 'cloud-cost-atlas'), ('/preview', 'cloud-cost-atlas-design-preview')):
+            with self.subTest(prefix=prefix):
+                path = self.origin + prefix + '/import.html'
+                self.page.goto(path)
+                self.page.evaluate('''([name, rows]) => new Promise((resolve, reject) => {
+                    const request = indexedDB.open(name, 1);
+                    request.onupgradeneeded = () => request.result.createObjectStore('reports');
+                    request.onerror = () => reject(request.error);
+                    request.onsuccess = () => {
+                        const db = request.result;
+                        const tx = db.transaction('reports', 'readwrite');
+                        tx.objectStore('reports').put(rows, 'gcp-invoice-history');
+                        tx.oncomplete = () => { db.close(); resolve(); };
+                        tx.onerror = () => { db.close(); reject(tx.error); };
+                    };
+                })''', [db_name, legacy])
+                self.page.reload()
+                rows = self.page.locator('#invoice-rows tr')
+                expect(rows).to_have_count(6)
+                for code in invalid:
+                    pair = rows.filter(has_text=f'Legacy {code}')
+                    expect(pair).to_have_count(2)
+                    expect(pair.first).to_contain_text('105.22')
+                    self.page.locator('#invoice-earlier').select_option(f'{code}-202610')
+                    self.page.locator('#invoice-later').select_option(f'{code}-202611')
+                    expect(self.page.locator('#invoice-delta')).to_contain_text('currency that Atlas cannot compare')
+                    expect(self.page.locator('#download-invoice-comparison')).to_be_disabled()
+
+                def upload(month, amount, currency):
+                    self.page.goto(path)
+                    self.choose([{'name': 'invoice.csv', 'mimeType': 'text/csv', 'buffer':
+                                 (header + f'\n{month},{amount},{currency},Compute Engine,net_with_credits\n').encode()}])
+                    self.validate()
+                    self.page.locator('#acknowledge').check()
+
+                for code in invalid:
+                    upload('202612', '103.1234', code)
+                    expect(self.page.locator('#invoice-save-help')).to_contain_text(f'History cannot save {code}')
+                    expect(self.page.locator('#save-invoice-button')).to_be_disabled()
+                    expect(self.page.locator('#open-report')).to_be_enabled()
+                with self.page.expect_download() as download:
+                    self.page.locator('#download-report').click()
+                report = json.loads(Path(download.value.path()).read_text())
+                self.assertEqual(report['analysis']['currency'], 'XTS')
+                self.assertEqual(report['analysis']['invoiceTotal'], '103.12')
+
+                upload('202610', '100.12', 'USD')
+                self.page.locator('#invoice-series').fill('Legacy ZZZ')
+                self.page.locator('#save-invoice-button').click()
+                expect(self.page.locator('#invoice-save-status')).to_contain_text('different currency')
+                self.assertEqual(self.page.evaluate('ReportStore.getHistory()'), legacy)
+                self.page.once('dialog', lambda dialog: dialog.accept())
+                self.page.get_by_role('button', name='Remove 2026-10 for Legacy ZZZ', exact=True).click()
+                expect(rows).to_have_count(5)
+                expected_legacy = [r for r in legacy if r['id'] != 'ZZZ-202610']
+                self.assertEqual(self.page.evaluate('ReportStore.getHistory()'), expected_legacy)
+                self.page.locator('#save-invoice-button').click()
+                expect(self.page.locator('#invoice-save-status')).to_contain_text('Invoice month saved')
+
+                upload('202611', '125.12', 'USD')
+                self.page.locator('#invoice-series').fill('Legacy ZZZ')
+                self.page.locator('#save-invoice-button').click()
+                expect(self.page.locator('#invoice-save-status')).to_contain_text('different currency')
+                # The overlapping ZZZ November row is still intact; use a later month for the USD control.
+                upload('202612', '125.12', 'USD')
+                self.page.locator('#invoice-series').fill('Legacy ZZZ')
+                self.page.locator('#save-invoice-button').click()
+                expect(self.page.locator('#invoice-save-status')).to_contain_text('Invoice month saved')
+                expect(self.page.locator('#invoice-delta')).to_contain_text('+$25.00')
+                expect(self.page.locator('#download-invoice-comparison')).to_be_enabled()
+
+                for month, amount in [('202610', '100.1234'), ('202611', '105.2234')]:
+                    upload(month, amount, 'BGN')
+                    self.page.locator('#invoice-series').fill('Historical')
+                    self.page.locator('#save-invoice-button').click()
+                    expect(self.page.locator('#invoice-save-status')).to_contain_text('Invoice month saved')
+                expect(rows).to_have_count(9)
+                ids = {(row['series'], row['month']): row['id'] for row in self.page.evaluate('ReportStore.getHistory()')}
+                self.page.locator('#invoice-earlier').select_option(ids[('Historical', '202610')])
+                self.page.locator('#invoice-later').select_option(ids[('Historical', '202611')])
+                expect(self.page.locator('#invoice-delta')).to_contain_text('+BGN')
+                with self.page.expect_download() as comparison:
+                    self.page.locator('#download-invoice-comparison').click()
+                data = list(csv.DictReader(io.StringIO(Path(comparison.value.path()).read_text())))
+                self.assertEqual([(r['currency'], r['earlier_total'], r['later_total'], r['change']) for r in data],
+                                 [('BGN', '100.12', '105.22', '5.10')])
+                upload('202612', '125.00', 'EUR')
+                self.page.locator('#invoice-series').fill('Historical')
+                self.page.locator('#save-invoice-button').click()
+                expect(self.page.locator('#invoice-save-status')).to_contain_text('Invoice month saved')
+                stored = self.page.evaluate('ReportStore.getHistory()')
+                ids = {(row['series'], row['month']): row['id'] for row in stored}
+                self.page.locator('#invoice-earlier').select_option(ids[('Historical', '202611')])
+                self.page.locator('#invoice-later').select_option(ids[('Historical', '202612')])
+                expect(self.page.locator('#invoice-delta')).to_contain_text('The currencies differ')
+                expect(self.page.locator('#download-invoice-comparison')).to_be_disabled()
+                self.assertEqual([item for item in stored if item['id'] in {r['id'] for r in legacy}], expected_legacy)
+
     def test_gcp_multipart_history_blocks_declared_overlap_and_accepts_parts(self):
         header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis'
         def csv_file(name, amount, service='Compute Engine'):

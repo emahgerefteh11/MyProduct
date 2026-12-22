@@ -328,6 +328,42 @@ test('GCP invoice history distinguishes before-credit, net, unknown, and inconsi
     assert.throws(() => history.snapshotFor(assumed, 'Production'), /every row/);
 });
 
+test('invoice history recognizes current and historical denominations without changing standalone imports', () => {
+    const history = require('../report_store.js');
+    const report = (month, amount, currency) => check(
+        `invoice.month,Cost,currency,service.description,AtlasGcpCostBasis\n${month},${amount},${currency},Compute Engine,net_with_credits`
+    ).report;
+    for (const [currency, total, delta] of [
+        ['USD', '100.12', '5.10'], ['JPY', '100', '5'],
+        ['KWD', '100.123', '5.100'], ['BGN', '100.12', '5.10'],
+    ]) {
+        const october = history.snapshotFor(report('202610', 100.1234, currency), 'Scope');
+        const november = history.snapshotFor(report('202611', 105.2234, currency), 'Scope');
+        assert.equal(october.currency, currency);
+        assert.equal(october.total, total);
+        assert.equal(history.compare(october, november), delta);
+    }
+    for (const currency of ['ZZZ', 'XXX', 'XTS']) {
+        const unknown = report('202610', 100.1234, currency);
+        assert.equal(unknown.analysis.currency, currency);
+        assert.equal(unknown.analysis.invoiceTotal, '100.12');
+        assert.throws(() => history.snapshotFor(unknown, 'Scope'), /History cannot save/);
+    }
+    const historical = history.snapshotFor(report('202610', 100, 'BGN'), 'Scope');
+    const current = history.snapshotFor(report('202611', 120, 'EUR'), 'Scope');
+    assert.equal(history.comparisonBlock(historical, current), 'currency');
+    for (const currency of ['ZZZ', 'XXX', 'XTS']) {
+        const legacy = Object.freeze({...historical, currency});
+        const legacyLater = Object.freeze({...legacy, month: '202611', total: '110'});
+        assert.equal(history.comparisonBlock(legacy, legacyLater), 'unsupported-currency');
+        assert.equal(history.compare(legacy, legacyLater), null);
+        assert.equal(history.comparisonCSV(legacy, legacyLater), null);
+        assert.equal(legacy.currency, currency);
+        assert.equal(legacy.total, '100');
+    }
+    assert.equal(history.comparisonCSV(historical, current), null);
+});
+
 test('GCP history blocks known mixed accounts without persisting their identifiers', () => {
     const history = require('../report_store.js');
     const header = 'invoice.month,Cost,currency,service.description,AtlasGcpCostBasis,billing_account_id';
