@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 test-artifacts/
 MyProduct/report_data.json
+
+.gemini/
+
+gha-creds-*.json
